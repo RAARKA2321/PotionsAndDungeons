@@ -15,8 +15,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
@@ -31,7 +29,7 @@ import java.util.UUID
 
 private const val PORT = 48473
 private const val PROTOCOL = 10
-private const val MAX_FRAME = 2 * 1024 * 1024
+internal const val MAX_FRAME = 2 * 1024 * 1024
 
 internal fun readLanFrame(input: DataInputStream): String {
     val size = input.readInt()
@@ -49,14 +47,14 @@ internal fun writeLanFrame(output: DataOutputStream, message: String) {
     output.flush()
 }
 
-private class Connection(val socket: Socket) {
+private class Connection(val transport: RoomTransport) {
     val outgoing = Channel<String>(64)
     fun send(message: JSONObject) {
         if (outgoing.trySend(message.toString()).isFailure) close()
     }
     fun close() {
         outgoing.close()
-        runCatching { socket.close() }
+        runCatching { transport.close() }
     }
 }
 
@@ -68,7 +66,7 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
     private data class Seat(val name: String, val token: String, var connection: Connection?, val avatar: LanAvatar?)
     private val seats = mutableListOf<Seat>()
     private var server: ServerSocket? = null
-    private var relayControl: Socket? = null
+    private var relayControl: RoomTransport? = null
     private var relay: InternetRelay? = null
     private var joiningViaVpn = false
     private var hostConnection: Connection? = null
@@ -154,7 +152,7 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
                     val acceptedAddress = vpnIp == null || socket.localAddress == vpnIp ||
                         socket.localAddress.isLoopbackAddress
                     if (!acceptedAddress || connections.size >= 8) socket.close()
-                    else attach(Connection(socket))
+                    else attach(Connection(SocketRoomTransport(socket)))
                 }
             } catch (_: IOException) {
                 if (!closed) {
@@ -174,15 +172,17 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         localAvatar = avatar
         hosting = true
         busy = true
-        status = "Создаю онлайн-комнату…"
+        status = if (endpoint == PUBLIC_RELAY_ENDPOINT) "Подключаюсь к серверу. После простоя это может занять около минуты."
+        else "Создаю онлайн-комнату…"
         val service = InternetRelay(endpoint.trim())
         scope.launch {
-            var control: Socket? = null
+            var control: RoomTransport? = null
             try {
+                service.prepare()
                 val reply = withContext(Dispatchers.IO) {
                     val socket = service.connect(JSONObject().put("role", "host"))
                     control = socket
-                    service.read(socket).also { socket.soTimeout = 25_000 }
+                    service.read(socket).also { socket.timeoutMillis = 25_000 }
                 }
                 if (reply.optString("type") != "room") throw IOException("Relay rejected room")
                 val socket = checkNotNull(control)
@@ -217,7 +217,7 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
     }
 
     private suspend fun attachOnlineGuest(service: InternetRelay, key: String, ticket: String) {
-        var peer: Socket? = null
+        var peer: RoomTransport? = null
         try {
             val socket = withContext(Dispatchers.IO) {
                 service.connect(JSONObject().put("role", "peer").put("code", roomCode)
@@ -272,16 +272,17 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         busy = true
         status = "Подключаюсь…"
         scope.launch {
-            var opened: Socket? = null
+            var opened: RoomTransport? = null
             val service = relay
             try {
                 val socket = withContext(Dispatchers.IO) {
                     if (service == null) {
                         val ip = resolveIpv4(address)?.takeIf { joiningViaVpn || it.isSiteLocalAddress }
                             ?: throw IOException("Invalid room IPv4 address")
-                        Socket().also {
+                        val socket = Socket()
+                        SocketRoomTransport(socket).also {
                             opened = it
-                            it.connect(InetSocketAddress(ip, PORT), 4500)
+                            socket.connect(InetSocketAddress(ip, PORT), 4500)
                         }
                     } else {
                         val guest = service.connect(JSONObject().put("role", "guest").put("code", joinCode))
@@ -316,26 +317,23 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         connections.add(connection)
         scope.launch(Dispatchers.IO) {
             try {
-                val output = DataOutputStream(BufferedOutputStream(connection.socket.getOutputStream()))
-                for (message in connection.outgoing) writeLanFrame(output, message)
+                for (message in connection.outgoing) connection.transport.write(message)
             } catch (_: IOException) {
                 connection.close()
             }
         }
         scope.launch(Dispatchers.IO) {
             delay(3000)
-            while (isActive && !connection.socket.isClosed) {
+            while (isActive && !connection.transport.isClosed) {
                 connection.send(JSONObject().put("type", "ping"))
                 delay(3000)
             }
         }
         scope.launch(Dispatchers.IO) {
             try {
-                connection.socket.soTimeout = 12000
-                connection.socket.tcpNoDelay = true
-                val input = DataInputStream(BufferedInputStream(connection.socket.getInputStream()))
+                connection.transport.timeoutMillis = 12000
                 while (isActive) {
-                    val message = JSONObject(readLanFrame(input))
+                    val message = JSONObject(connection.transport.read())
                     withContext(Dispatchers.Main.immediate) { receive(connection, message) }
                 }
             } catch (_: Exception) {

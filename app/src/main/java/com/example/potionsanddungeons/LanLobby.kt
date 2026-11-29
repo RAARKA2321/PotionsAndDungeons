@@ -168,7 +168,7 @@ internal fun LanLobby(
                     NetworkMode.INTERNET -> "Можно играть из разных сетей."
                 }, color = AppColors.textMuted)
                 if (online && defaultRelayEndpoint.isBlank()) {
-                    OutlinedTextField(endpoint, { endpoint = it.take(253) }, label = { Text("Сервер (домен:порт)") },
+                    OutlinedTextField(endpoint, { endpoint = it.take(270) }, label = { Text("Адрес сервера") },
                         enabled = !room.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             }

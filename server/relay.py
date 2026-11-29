@@ -1,12 +1,17 @@
-"""TLS relay for Potions and Dungeons rooms."""
+"""Internet relay for Potions and Dungeons rooms."""
 
 import argparse
 import asyncio
 import json
+import os
 import secrets
 import ssl
 import struct
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from http import HTTPStatus
+
+MAX_GAME_FRAME = 2 * 1024 * 1024
 
 
 @dataclass
@@ -46,17 +51,18 @@ async def forward(reader, writer):
         await asyncio.wait_for(writer.drain(), 15)
 
 
-async def bridge(guest_reader, guest_writer, peer):
-    tasks = [
-        asyncio.create_task(forward(guest_reader, peer.writer)),
-        asyncio.create_task(forward(peer.reader, guest_writer)),
-    ]
+async def until_disconnect(*directions):
+    tasks = [asyncio.create_task(direction) for direction in directions]
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def bridge(guest_reader, guest_writer, peer):
+    await until_disconnect(forward(guest_reader, peer.writer), forward(peer.reader, guest_writer))
 
 
 class Relay:
@@ -148,7 +154,64 @@ class Relay:
         await peer.finished
 
 
+async def websocket_to_stream(websocket, writer):
+    async for message in websocket:
+        if not isinstance(message, str):
+            await websocket.close(1003, "Expected text messages")
+            return
+        data = message.encode("utf-8")
+        if not 1 <= len(data) <= MAX_GAME_FRAME:
+            await websocket.close(1009, "Invalid message size")
+            return
+        writer.write(struct.pack("!I", len(data)) + data)
+        await asyncio.wait_for(writer.drain(), 15)
+
+
+async def stream_to_websocket(reader, websocket):
+    while True:
+        size, = struct.unpack("!I", await reader.readexactly(4))
+        if not 1 <= size <= MAX_GAME_FRAME:
+            await websocket.close(1009, "Invalid message size")
+            return
+        data = await reader.readexactly(size)
+        await asyncio.wait_for(websocket.send(data.decode("utf-8")), 15)
+
+
+@asynccontextmanager
+async def websocket_server(bind, port):
+    from websockets.asyncio.server import serve
+
+    async def route(connection, request):
+        if request.path == "/healthz":
+            return connection.respond(HTTPStatus.OK, "OK\n")
+        if request.path != "/relay":
+            return connection.respond(HTTPStatus.NOT_FOUND, "Not found\n")
+        return None
+
+    relay = await asyncio.start_server(Relay().handle, "127.0.0.1", 0)
+    async with relay:
+        upstream_port = relay.sockets[0].getsockname()[1]
+
+        async def handle(websocket):
+            reader, writer = await asyncio.open_connection("127.0.0.1", upstream_port)
+            try:
+                await until_disconnect(
+                    websocket_to_stream(websocket, writer),
+                    stream_to_websocket(reader, websocket),
+                )
+            finally:
+                writer.close()
+
+        async with serve(handle, bind, port, process_request=route, compression=None, max_size=MAX_GAME_FRAME) as server:
+            yield server
+
+
 async def main(args):
+    if args.websocket:
+        # The hosting service terminates public TLS before forwarding WebSocket requests.
+        async with websocket_server(args.bind, args.port) as server:
+            await server.serve_forever()
+        return
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(args.cert, args.key)
@@ -162,7 +225,11 @@ async def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8443)
-    parser.add_argument("--cert", required=True)
-    parser.add_argument("--key", required=True)
-    asyncio.run(main(parser.parse_args()))
+    parser.add_argument("--port", type=int, default=os.getenv("PORT", "8443"))
+    parser.add_argument("--cert")
+    parser.add_argument("--key")
+    parser.add_argument("--websocket", action="store_true")
+    args = parser.parse_args()
+    if not args.websocket and not (args.cert and args.key):
+        parser.error("--cert and --key are required for direct TLS")
+    asyncio.run(main(args))

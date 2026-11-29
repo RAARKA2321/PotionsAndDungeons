@@ -6,7 +6,7 @@ plugins {
 }
 
 val desktopTarget = providers.gradleProperty("desktopTarget").orNull
-version = "1.10.1"
+version = "1.10.2"
 
 sourceSets.main { resources.srcDir("../app/src/main/resources") }
 
@@ -22,6 +22,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation(compose.desktop.common)
     runtimeOnly(if (desktopTarget == "windows") compose.desktop.windows_x64 else compose.desktop.currentOs)
     implementation("org.jetbrains.compose.material3:material3:1.9.0")

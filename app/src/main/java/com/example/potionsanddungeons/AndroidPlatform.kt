@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-internal val defaultRelayEndpoint = BuildConfig.RELAY_ENDPOINT
+internal val defaultRelayEndpoint = BuildConfig.RELAY_ENDPOINT.ifBlank { PUBLIC_RELAY_ENDPOINT }
 internal const val supportsMovementKeys = false
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 

@@ -24,7 +24,7 @@ import java.nio.file.StandardCopyOption
 import java.util.Properties
 import javax.imageio.ImageIO
 
-internal const val defaultRelayEndpoint = ""
+internal const val defaultRelayEndpoint = PUBLIC_RELAY_ENDPOINT
 internal const val supportsMovementKeys = true
 private val gameDirectory = File(
     System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"),

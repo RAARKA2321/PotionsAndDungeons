@@ -4,7 +4,9 @@ plugins {
 }
 
 val relayEndpoint = providers.gradleProperty("relayEndpoint").orElse("").get()
-require(relayEndpoint.matches(Regex("[a-zA-Z0-9.:-]*"))) { "Use a domain or domain:port for relayEndpoint" }
+require(relayEndpoint.isEmpty() || relayEndpoint.matches(Regex("(?:wss://)?[a-zA-Z0-9.-]+(?::[0-9]+)?"))) {
+    "Use a host, host:port, or wss://host for relayEndpoint"
+}
 
 android {
     namespace = "com.example.potionsanddungeons"
@@ -16,8 +18,8 @@ android {
         applicationId = "com.example.potionsanddungeons"
         minSdk = 24
         targetSdk = 37
-        versionCode = 21
-        versionName = "1.10.1"
+        versionCode = 22
+        versionName = "1.10.2"
         buildConfigField("String", "RELAY_ENDPOINT", "\"$relayEndpoint\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -47,6 +49,7 @@ android {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

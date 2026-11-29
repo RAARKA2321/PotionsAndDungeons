@@ -68,7 +68,7 @@ internal fun LanLobby(
         scroll = !room.connected, footer = {
             if (room.connected && room.hosting) {
                 if (room.paused) Text(room.status, color = AppColors.accent)
-                else if (room.names.size < 2) Text("Ждём подключения игроков.", color = AppColors.textMuted)
+                else if (room.names.size < 2) Text("Позови игрока или добавь бота.", color = AppColors.textMuted)
                 if (deckProblem != null) Text(deckProblem, color = AppColors.accent, fontSize = AppFonts.hint)
                 Button(onClick = room::start, enabled = room.names.size >= 2 && !room.paused && deckProblem == null,
                     modifier = Modifier.fillMaxWidth()) { Text("Начать игру") }
@@ -104,14 +104,15 @@ internal fun LanLobby(
                     SelectionContainer { Text(if (online) endpoint.trim() else room.hostAddress, color = AppColors.textMuted) }
                 }
             }
-            Text("Игроки · ${room.names.size}/4", fontWeight = FontWeight.SemiBold)
+            Text("Игроки · ${room.names.size}/$MAX_PLAYERS", fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 room.names.forEachIndexed { index, player ->
+                    val isBot = index >= room.names.size - room.botCount
                     Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(Modifier.size(34.dp).background(playerPalette[index], CircleShape), contentAlignment = Alignment.Center) {
-                            Text(player.take(1), color = AppColors.darkTextOnAccent)
+                            Text(if (isBot) "🤖" else player.take(1), color = AppColors.darkTextOnAccent)
                             room.avatars[index]?.let { LanAvatarImage(it, Modifier.fillMaxSize()) }
                         }
                         Text(if (index == room.seat) "$player (ты)" else player, fontSize = AppFonts.legend,
@@ -121,6 +122,16 @@ internal fun LanLobby(
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (room.canEditBots) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { room.configureBots(room.botCount + 1) },
+                            enabled = room.names.size < MAX_PLAYERS, modifier = Modifier.weight(1f)) {
+                            Text("Добавить бота")
+                        }
+                        if (room.botCount > 0) OutlinedButton(onClick = { room.configureBots(room.botCount - 1) },
+                            modifier = Modifier.weight(1f)) { Text("Убрать бота") }
+                    }
+                }
                 val field = room.boardOptions
                 BoardRulesSummary(field, room.dlcEnabled)
                 if (room.hosting) {

@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 private enum class DeckTab(val title: String) {
-    BASE("Основная"), DLC("DLC"), CUSTOM("Мои карты")
+    BASE("Основная"), DLC("DLC"), CUSTOM("Мои зелья")
 }
 
 @Composable

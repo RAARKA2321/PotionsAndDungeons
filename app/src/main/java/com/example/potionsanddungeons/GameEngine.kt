@@ -23,13 +23,22 @@ data class CardRevealEvent(
 
 internal data class StepPreview(val endsMovement: Boolean, val picksPotion: Boolean, val risksAttack: Boolean, val slips: Boolean)
 
-class GameEngine(private val dlcEnabled: Boolean, private val random: Random = Random, private val animateD4: Boolean = false, private val offerReroll: Boolean = false, private val legacyAttackTurns: Boolean = false, private val legacyBossCrossing: Boolean = false, private val customRules: CustomRules = CustomRules(), private val movementRandom: Random = random, private val legacyPotionRules: Boolean = false) {
+class GameEngine(
+    private val dlcEnabled: Boolean, private val random: Random = Random, private val animateD4: Boolean = false,
+    private val offerReroll: Boolean = false, private val legacyAttackTurns: Boolean = false,
+    private val legacyBossCrossing: Boolean = false, private val customRules: CustomRules = CustomRules(),
+    private val movementRandom: Random = random, private val legacyPotionRules: Boolean = false,
+    private val legacyTurnOrderAnimation: Boolean = false, private val legacyBossUpgrades: Boolean = false,
+    private val legacyCombinedBossUpgrades: Boolean = false
+) {
     val boardSize = customRules.board.size
     private val boardLayout = customRules.board.layout
-    private val bossStart = boardLayout?.bossStart ?: boardCenter(boardSize)
-    private val playerStarts = boardLayout?.starts ?: boardCorners(boardSize)
+    private val bossStarts = boardLayout?.bossStarts ?: listOf(boardCenter(boardSize))
     private val boardCells = List(boardSize * boardSize) { Cell(it / boardSize, it % boardSize) }
         .filter(::isBoardCell)
+    private val playerStarts = boardLayout?.let { layout ->
+        completePlayerStarts(boardSize, boardCells.filterNot { it in layout.doors || it in bossStarts }, layout.starts)
+    } ?: boardPlayerStarts(boardSize)
 
     fun isBoardCell(cell: Cell): Boolean = boardLayout?.let { cell in it.tiles } ?: cell.inBounds(boardSize)
     var awaitingRollDecision by mutableStateOf(false)
@@ -86,8 +95,25 @@ class GameEngine(private val dlcEnabled: Boolean, private val random: Random = R
     internal val bossUpgradesEnabled = customRules.board.bossUpgrades
     internal var completedBossRounds by mutableIntStateOf(0)
         private set
+    internal val nextBossUpgradeRound: Int?
+        get() = when {
+            !bossUpgradesEnabled -> null
+            completedBossRounds < BossUpgrade.SPEED.completedRounds -> BossUpgrade.SPEED.completedRounds
+            completedBossRounds < BossUpgrade.ATTACK.completedRounds -> BossUpgrade.ATTACK.completedRounds
+            legacyBossUpgrades -> null
+            else -> completedBossRounds / 2 * 2 + 2
+        }
     internal val nextBossUpgrade: BossUpgrade?
-        get() = if (bossUpgradesEnabled) BossUpgrade.entries.firstOrNull { it.completedRounds > completedBossRounds } else null
+        get() = when (val round = nextBossUpgradeRound) {
+            null -> null
+            BossUpgrade.SPEED.completedRounds -> BossUpgrade.SPEED
+            BossUpgrade.ATTACK.completedRounds -> BossUpgrade.ATTACK
+            else -> when {
+                legacyCombinedBossUpgrades -> BossUpgrade.SPEED_AND_ATTACK
+                (round - BossUpgrade.ATTACK.completedRounds) % 4 == 2 -> BossUpgrade.SPEED
+                else -> BossUpgrade.ATTACK
+            }
+        }
     private var bossStepQueue: ArrayDeque<BossUnit>? = null
 
     val bananaPeels = mutableStateListOf<Cell>()
@@ -144,7 +170,7 @@ class GameEngine(private val dlcEnabled: Boolean, private val random: Random = R
     internal fun setupGame(names: List<String>, botSlots: Set<Int>, fixedTurnOrder: Boolean) {
         awaitingRollDecision = false
         inlineRerollAvailable = false
-        recordingD4 = animateD4
+        recordingD4 = animateD4 && legacyTurnOrderAnimation
         afterD4 = null
         d4Rolls.clear()
         turnOrder = emptyList()
@@ -153,19 +179,25 @@ class GameEngine(private val dlcEnabled: Boolean, private val random: Random = R
         require(deckProblem == null) { checkNotNull(deckProblem) }
         deck = PotionDeck(dlcEnabled, random, customRules.choicePotions, customRules.bossDuel,
             customRules.board.customCards, customRules.board.deckRecipe)
-        duelKeys = if (customRules.bossDuel) playerStarts.drop(1).toSet() else emptySet()
         tradePartners = emptyList()
         considerTrade = false
+        val bossStart = bossStarts.first()
         doors = boardLayout?.doors ?: if (customRules.breakableDoors) setOf(
             bossStart.copy(col = bossStart.col - 1), bossStart.copy(col = bossStart.col + 1)
         ) else emptySet()
+        duelKeys = if (customRules.bossDuel) {
+            val preferred = playerStarts.subList(1, 4).filter { it != duelExit }.distinct()
+            if (preferred.size == 3) preferred.toSet()
+            else (preferred + boardCells.filter { it != duelExit && it !in doors }
+                .sortedBy { it in bossStarts }).distinct().take(3).toSet()
+        } else emptySet()
         cornerDecks = assignCornerDecks(dlcEnabled, random, boardSize)
 
         players = names.mapIndexed { i, name -> Player(name, playerStarts[i], i in botSlots) }
         recapByPlayer.clear()
         players.forEach { recapByPlayer[it] = PlayerRecap() }
         matchEliminations.clear()
-        bosses = listOf(BossUnit(1, bossStart))
+        bosses = bossStarts.mapIndexed { index, cell -> BossUnit(index + 1, cell) }
 
         potions = if (customRules.board.potionPlacement == PotionPlacement.EVERY_CELL) {
             boardCells.map { cell ->
@@ -176,9 +208,9 @@ class GameEngine(private val dlcEnabled: Boolean, private val random: Random = R
         } else if (boardLayout != null) {
             val placed = boardLayout.potions
             val cells = if (placed.isNotEmpty()) boardCells.filter { it in placed } else {
-                val open = boardCells.filter { it !in doors && it != bossStart }
+                val open = boardCells.filter { it !in doors && it !in bossStarts }
                 open.filterNot { tile -> players.any { it.position == tile } || tile in duelKeys }
-                    .ifEmpty { open }.shuffled(random).take(if (boardSize == 7) 8 else 4)
+                    .ifEmpty { open }.shuffled(random).take((boardSize / 2 - 1) * 4)
             }
             cells.mapNotNull { cell -> drawPotionAt(cell, potionSourceAt(cell)) }
         } else {
@@ -955,10 +987,10 @@ class GameEngine(private val dlcEnabled: Boolean, private val random: Random = R
 
     fun spawnSecondBoss() {
         if (bosses.size >= 2) return
-        val openCells = playerStarts + boardCells
-        val spawn = openCells.first { cell ->
+        val openCells = playerStarts.take(4) + boardCells
+        val spawn = openCells.firstOrNull { cell ->
             players.none { it.alive && it.position == cell } && bosses.none { it.position == cell }
-        }
+        } ?: return
         bosses = bosses + BossUnit(2, spawn)
         addLog("Появился второй босс")
     }
@@ -1513,16 +1545,25 @@ class GameEngine(private val dlcEnabled: Boolean, private val random: Random = R
     }
 
     private fun completeBossRound() {
+        val upgrade = nextBossUpgrade
+        val dueRound = nextBossUpgradeRound
         completedBossRounds++
-        when (completedBossRounds) {
-            BossUpgrade.SPEED.completedRounds -> {
+        if (completedBossRounds != dueRound) return
+        when (upgrade) {
+            BossUpgrade.SPEED -> {
                 bossSpeedBonus++
                 addLog("Босс получил усиление «Скорость»: ещё один шаг за ход")
             }
-            BossUpgrade.ATTACK.completedRounds -> {
+            BossUpgrade.ATTACK -> {
                 increaseBossAttackRadius()
                 addLog("Босс получил усиление «Усиленная атака»: +1 клетка к радиусу")
             }
+            BossUpgrade.SPEED_AND_ATTACK -> {
+                bossSpeedBonus++
+                increaseBossAttackRadius()
+                addLog("Босс получил усиление «Скорость и атака»: +1 шаг и +1 к радиусу атаки")
+            }
+            null -> Unit
         }
     }
 

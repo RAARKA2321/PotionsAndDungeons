@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
 
+private const val RECORDING_VERSION = 15
+
 enum class BotStyle {
     POTION_HUNTER,
     CAUTIOUS,
@@ -23,7 +25,7 @@ internal class MatchRecording(
     val bots: Set<Int>,
     val dlc: Boolean,
     private val seed: Int = Random.nextInt(),
-    private val version: Int = 13,
+    private val version: Int = RECORDING_VERSION,
     private val legacyStyle: BotStyle? = null,
     val customRules: CustomRules = CustomRules(),
     val dailyDate: String? = null
@@ -31,7 +33,9 @@ internal class MatchRecording(
     private val actions = JSONArray()
     private val matchRandom = Random(seed)
     val engine = GameEngine(dlc, matchRandom, animateD4 = true, offerReroll = true, legacyAttackTurns = version == 1, legacyBossCrossing = version < 4, customRules = customRules,
-        movementRandom = if (dailyDate != null) Random(seed xor 0x345217AC) else matchRandom, legacyPotionRules = version < 8).apply {
+        movementRandom = if (dailyDate != null) Random(seed xor 0x345217AC) else matchRandom, legacyPotionRules = version < 8,
+        legacyTurnOrderAnimation = version < 14, legacyBossUpgrades = version < 14,
+        legacyCombinedBossUpgrades = version == 14).apply {
         setupGame(names, bots)
         val tacticRandom = Random(seed.inv())
         players.filter { it.isBot }.forEach { bot ->
@@ -65,7 +69,7 @@ internal class MatchRecording(
 
         fun restore(json: JSONObject): MatchRecording {
             val version = json.getInt("version")
-            require(version in 1..13)
+            require(version in 1..RECORDING_VERSION)
             val names = json.getJSONArray("names")
             val bots = json.getJSONArray("bots")
             val date = json.optString("dailyDate").ifEmpty { null }
@@ -90,6 +94,9 @@ internal class MatchRecording(
             repeat(actions.length()) { index ->
                 val action = actions.getJSONArray(index)
                 recording.perform(MatchAction.valueOf(action.getString(0)), action.getInt(1), action.getInt(2))
+            }
+            while (recording.engine.turnOrder.isEmpty() && recording.engine.d4Rolls.isNotEmpty()) {
+                recording.perform(MatchAction.D4)
             }
             return recording
         }

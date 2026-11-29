@@ -105,7 +105,7 @@ internal fun HomeMenu(
             val workshop: @Composable () -> Unit = {
                 MenuPanel("Мастерская", panelHeight) {
                     MenuLink("Мои поля", onLayouts)
-                    MenuLink("Мои карты", onCards)
+                    MenuLink("Мои зелья", onCards)
                 }
             }
             val guide: @Composable () -> Unit = {
@@ -158,7 +158,7 @@ private fun HomeHero(wide: Boolean) {
             Text("Dungeons", color = AppColors.accent, fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold, fontSize = titleSize, lineHeight = lineHeight)
             Spacer(Modifier.height(10.dp))
-            Text("Настольная игра для 1–4 игроков", color = AppColors.textMuted,
+            Text("Настольная игра для 1–$MAX_PLAYERS игроков", color = AppColors.textMuted,
                 fontSize = AppFonts.legend)
         }
     }

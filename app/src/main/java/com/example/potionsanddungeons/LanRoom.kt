@@ -30,7 +30,7 @@ import java.util.Locale
 import java.util.UUID
 
 private const val PORT = 48473
-private const val PROTOCOL = 6
+private const val PROTOCOL = 10
 private const val MAX_FRAME = 2 * 1024 * 1024
 
 internal fun readLanFrame(input: DataInputStream): String {
@@ -97,6 +97,8 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         private set
     var names by mutableStateOf(emptyList<String>())
         private set
+    var botCount by mutableStateOf(0)
+        private set
     var avatars by mutableStateOf(emptyMap<Int, LanAvatar>())
         private set
     var dlcEnabled by mutableStateOf(false)
@@ -115,6 +117,8 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
     val canAct: Boolean
         get() = connected && !paused && !waitingForReply &&
             engine?.let { game -> game.turnOrder.getOrNull(game.currentTurnIndex) === game.players.getOrNull(seat) } == true
+
+    val canEditBots: Boolean get() = hosting && connected && match == null
 
     fun host(name: String, vpnAddress: String? = null, avatar: LanAvatar? = null) {
         if (busy || connected) return
@@ -197,6 +201,7 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
                         hosting = false
                         seats.clear()
                         names = emptyList()
+                        botCount = 0
                     }
                     connected = false
                     busy = false
@@ -361,7 +366,7 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
                 val old = seats.indexOfFirst { it.token == guestToken }
                 val valid = message.optInt("protocol") == PROTOCOL && message.optString("code") == roomCode &&
                     guestToken.length == 36 && old != 0
-                if (!valid || old < 0 && (match != null || seats.size >= 4)) {
+                if (!valid || old < 0 && (match != null || seats.size + botCount >= MAX_PLAYERS)) {
                     connection.send(JSONObject().put("type", "rejected").put("reason", "Проверь код, версию игры и наличие свободного места."))
                     return
                 }
@@ -402,9 +407,10 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
             "room" -> {
                 val roster = message.getJSONArray("names")
                 names = List(roster.length(), roster::getString)
+                botCount = message.getInt("botCount")
                 val images = message.optJSONObject("avatars")
                 avatars = buildMap {
-                    for (index in 0 until minOf(names.size, 4)) {
+                    for (index in 0 until minOf(names.size, MAX_PLAYERS)) {
                         LanAvatar.parse(images?.opt(index.toString()) as? String)?.let { put(index, it) }
                     }
                 }
@@ -472,18 +478,27 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
     }
 
     private fun broadcastRoom() {
-        names = seats.map { it.name }
+        val players = seats.map { it.name }
+        val bots = generateSequence(1) { it + 1 }.map { "Бот $it" }
+            .filterNot { bot -> players.any { it.equals(bot, ignoreCase = true) } }.take(botCount)
+        names = players + bots
         updateAvatars()
         paused = seats.drop(1).any { it.connection == null }
         status = if (paused) "Ждём переподключения игрока" else "Комната открыта"
         val images = JSONObject()
         avatars.forEach { (index, avatar) -> images.put(index.toString(), avatar.encoded) }
-        broadcast(JSONObject().put("type", "room").put("names", JSONArray(names)).put("paused", paused)
+        broadcast(JSONObject().put("type", "room").put("names", JSONArray(names)).put("botCount", botCount).put("paused", paused)
             .put("avatars", images).put("dlc", dlcEnabled).put("board", boardOptions.toJson()))
         driveHost()
     }
 
     fun configureDlc(enabled: Boolean) = configureOptions(enabled, boardOptions)
+
+    fun configureBots(count: Int) {
+        if (!canEditBots || count == botCount || count !in 0..(MAX_PLAYERS - seats.size)) return
+        botCount = count
+        broadcastRoom()
+    }
 
     fun configureBoard(options: BoardOptions) = configureOptions(dlcEnabled, options)
 
@@ -495,7 +510,7 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
     }
 
     fun start() {
-        if (!hosting || !connected || match != null || paused || seats.size !in 2..4) return
+        if (!hosting || !connected || match != null || paused || names.size !in 2..MAX_PLAYERS) return
         if (boardOptions.deckProblem(dlcEnabled) != null) return
         startMatch()
     }
@@ -514,7 +529,8 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         driving?.cancel()
         driving = null
         lastRoll = null
-        val recording = MatchRecording(names, emptySet(), dlcEnabled, customRules = CustomRules(board = boardOptions))
+        val botSlots = (seats.size until names.size).toSet()
+        val recording = MatchRecording(names, botSlots, dlcEnabled, customRules = CustomRules(board = boardOptions))
         match = recording
         engine = recording.engine
         seats.mapNotNull { it.connection }.forEach(::sendSnapshot)
@@ -581,22 +597,29 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         if (!hosting || paused || !connected || driving?.isActive == true) return
         val game = engine ?: return
         driving = scope.launch {
-            while (!paused && !game.gameOver) {
-                val action = when {
-                    game.d4Rolls.isNotEmpty() -> MatchAction.D4
-                    game.awaitingBossMove && !game.hasPendingAction -> MatchAction.BOSS
-                    else -> break
-                }
+            while (connected && !paused && !game.gameOver) {
+                val action = automaticAction(game) ?: break
                 val delayMillis = when {
                     action == MatchAction.D4 -> 1700L
                     lastRoll?.revision == revision -> 1700L
+                    action == MatchAction.BOT -> 450L
                     else -> 650L
                 }
                 delay(delayMillis)
-                if (!allowed(0, action, 0, 0)) break
-                applyAndBroadcast(action, 0, 0)
+                if (!connected || paused || game.gameOver) break
+                if (automaticAction(game) != action) continue
+                val cleanse = action == MatchAction.POTION && game.cardReveal?.canCleanse == true
+                val result = applyAndBroadcast(action, if (cleanse) 1 else 0, 0)
+                if (action == MatchAction.BOT && result == 1) applyAndBroadcast(MatchAction.ROLL_INLINE, 0, 0)
             }
         }
+    }
+
+    private fun automaticAction(game: GameEngine): MatchAction? {
+        if (game.d4Rolls.isNotEmpty()) return MatchAction.D4
+        if (game.awaitingBossMove) return MatchAction.BOSS.takeUnless { game.hasPendingAction }
+        if (game.turnOrder.getOrNull(game.currentTurnIndex)?.isBot != true) return null
+        return if (game.cardReveal != null) MatchAction.POTION else MatchAction.BOT
     }
 
     fun close() {

@@ -19,6 +19,13 @@ class BoardFileTest {
     }
 
     @Test
+    fun fileRoundTripKeepsSharedStartsAndBossOrderOnTenByTenBoard() {
+        val large = BoardLayout("Большое поле", 10, List(100) { Cell(it / 10, it % 10) }.toSet(),
+            List(4) { Cell(0, 0) }, listOf(Cell(9, 9), Cell(9, 7), Cell(8, 8)))
+        assertEquals(large, large.encodeFile().byteInputStream().readBoardFile())
+    }
+
+    @Test
     fun rejectsUnsupportedVersionsAndInvalidLayouts() {
         val encoded = JSONObject(layout.encodeFile())
         val futureVersion = encoded.put("version", 999).toString()

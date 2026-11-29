@@ -79,7 +79,8 @@ object AppFonts {
 }
 
 val playerPalette = listOf(
-    Color(0xFFE8605C), Color(0xFF5CA8E8), Color(0xFF6FE39B), Color(0xFFF2D34B)
+    Color(0xFFE8605C), Color(0xFF5CA8E8), Color(0xFF6FE39B), Color(0xFFF2D34B),
+    Color(0xFFC699F2), Color(0xFFFFA15C), Color(0xFF5BDBD5), Color(0xFFF58DB5)
 )
 
 val CARD_DESCRIPTIONS: Map<CardId, String> = mapOf(
@@ -390,13 +391,15 @@ internal fun SetupScreen(
     BackHandler(enabled = setupPage > 0 || onResume != null) {
         if (setupPage > 0) setupPage-- else onResume?.invoke()
     }
-    var playerCount by rememberSaveable { mutableIntStateOf(initialNames.size.coerceIn(2, 4)) }
-    var botCount by rememberSaveable { mutableIntStateOf(initialBotCount) }
+    var playerCount by rememberSaveable { mutableIntStateOf(initialNames.size.coerceIn(2, MAX_PLAYERS)) }
+    var botCount by rememberSaveable { mutableIntStateOf(initialBotCount.coerceAtMost(playerCount - 1)) }
     var names by rememberSaveable(
-        stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it })
+        stateSaver = listSaver<List<String>, String>(
+            save = { it }, restore = { saved -> List(MAX_PLAYERS) { saved.getOrNull(it) ?: "Игрок ${it + 1}" } }
+        )
     ) {
         mutableStateOf(
-            List(CORNERS.size) { i -> initialNames.getOrNull(i) ?: "Игрок ${i + 1}" }
+            List(MAX_PLAYERS) { i -> initialNames.getOrNull(i) ?: "Игрок ${i + 1}" }
         )
     }
 
@@ -471,8 +474,8 @@ internal fun SetupScreen(
             MenuPanel {
                 if (!solo) {
                     Text("Сколько игроков?", fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (2..4).forEach { count ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (2..MAX_PLAYERS).forEach { count ->
                             FilterChip(selected = playerCount == count, onClick = {
                                 playerCount = count
                                 botCount = botCount.coerceAtMost(count - 1)
@@ -480,7 +483,7 @@ internal fun SetupScreen(
                         }
                     }
                     Text("Боты", fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         (0 until playerCount).forEach { count ->
                             FilterChip(selected = botCount == count, onClick = { botCount = count }, label = { Text("$count") })
                         }
@@ -666,8 +669,8 @@ internal fun GameScreen(
             } else false
         }
     }
-    LaunchedEffect(engine, botTurn, engine.awaitingBossMove, engine.gameOver, engine.cardReveal, engine.d4Rolls.size, diceVisible, showGameMenu, showLog, showRules, confirmRestart) {
-        if (botTurn && !diceVisible && !showGameMenu && !showLog && !showRules && !confirmRestart) {
+    LaunchedEffect(engine, driveGame, botTurn, engine.awaitingBossMove, engine.gameOver, engine.cardReveal, engine.d4Rolls.size, diceVisible, showGameMenu, showLog, showRules, confirmRestart) {
+        if (driveGame && botTurn && !diceVisible && !showGameMenu && !showLog && !showRules && !confirmRestart) {
             while (!engine.gameOver && !engine.awaitingBossMove && engine.cardReveal == null &&
                 engine.d4Rolls.isEmpty() && engine.turnOrder.getOrNull(engine.currentTurnIndex)?.isBot == true
             ) {
@@ -998,10 +1001,11 @@ private fun TurnGuide(engine: GameEngine, lan: LanRoom?, rolling: Boolean, previ
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (engine.bossUpgradesEnabled) {
             val next = engine.nextBossUpgrade
+            val round = engine.nextBossUpgradeRound
             val upgrade = when {
                 engine.gameOver -> ""
-                next == null -> "Босс получил оба усиления"
-                else -> "${next.label} · осталось ходов босса: ${next.completedRounds - engine.completedBossRounds}"
+                next == null || round == null -> "Босс получил оба усиления"
+                else -> "${next.label} · осталось ходов босса: ${round - engine.completedBossRounds}"
             }
             Text(upgrade, color = AppColors.textMuted, fontSize = AppFonts.legend,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1262,18 +1266,33 @@ internal fun BoardView(
 
             engine.potions.forEach { potion -> key(potion) { PotionView(potion, step, cellSize, size) } }
 
-            engine.players.filter { it.alive }.forEach { player ->
+            val livingPlayers = engine.players.filter { it.alive }
+            val playersByCell = livingPlayers.groupBy { it.position }
+            livingPlayers.forEach { player ->
                 val idx = engine.players.indexOf(player)
                 val color = playerPalette[idx % playerPalette.size]
                 val isCurrent = engine.turnOrder.getOrNull(engine.currentTurnIndex) == player && !engine.gameOver
+                val cellPlayers = playersByCell.getValue(player.position)
                 key(player) {
                     PlayerView(player, color, isCurrent, step, cellSize,
                         avatarKey = if (onlineAvatars == null) "player$idx" else null,
-                        onlineAvatar = onlineAvatars?.get(idx))
+                        onlineAvatar = onlineAvatars?.get(idx),
+                        slot = cellPlayers.indexOf(player), occupants = cellPlayers.size)
                 }
             }
 
             engine.bosses.forEach { boss -> key(boss.slot) { BossView(boss, step, cellSize) } }
+            engine.bosses.groupingBy { it.position }.eachCount().forEach { (cell, count) ->
+                if (count > 1) {
+                    Box(Modifier.offset(x = step * cell.col, y = step * cell.row).size(cellSize),
+                        contentAlignment = Alignment.TopEnd) {
+                        Text("$count", color = AppColors.textPrimary, fontWeight = FontWeight.Bold,
+                            fontSize = AppFonts.chipCounter,
+                            modifier = Modifier.background(Color(0xFF4A1620), CircleShape)
+                                .padding(horizontal = 2.dp).semantics { contentDescription = "Боссов на клетке: $count" })
+                    }
+                }
+            }
         }
     }
 }
@@ -1283,28 +1302,39 @@ internal fun BoardView(
 @Composable
 internal fun PlayerView(
     player: Player, color: Color, isCurrent: Boolean, step: androidx.compose.ui.unit.Dp,
-    cellSize: androidx.compose.ui.unit.Dp, avatarKey: String?, onlineAvatar: LanAvatar?
+    cellSize: androidx.compose.ui.unit.Dp, avatarKey: String?, onlineAvatar: LanAvatar?, slot: Int, occupants: Int
 ) {
     val animX by animateDpAsState(targetValue = step * player.position.col, animationSpec = tween(300))
     val animY by animateDpAsState(targetValue = step * player.position.row, animationSpec = tween(300))
-    Box(modifier = Modifier.offset { IntOffset(animX.roundToPx(), animY.roundToPx()) }.size(cellSize), contentAlignment = Alignment.Center) {
+    val columns = when (occupants) {
+        1 -> 1
+        in 2..4 -> 2
+        else -> 3
+    }
+    val slotSize = cellSize / columns
+    val tokenSize = minOf(52.dp, slotSize * 0.90f)
+    Box(modifier = Modifier.offset {
+        IntOffset((animX + slotSize * (slot % columns)).roundToPx(), (animY + slotSize * (slot / columns)).roundToPx())
+    }.size(slotSize), contentAlignment = Alignment.Center) {
 
         Box(
             modifier = Modifier
-                    .size(minOf(52.dp, cellSize * 0.9f))
+                .size(tokenSize)
                 .background(color, shape = CircleShape)
                 .then(
-                    if (isCurrent) Modifier.border(2.dp, AppColors.textPrimary, shape = CircleShape)
+                    if (isCurrent) Modifier.border(if (occupants == 1) 2.dp else 1.dp, AppColors.textPrimary, shape = CircleShape)
                     else Modifier
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text(player.name.first().toString(), color = AppColors.darkTextOnAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(player.name.first().toString(), color = AppColors.darkTextOnAccent,
+                fontSize = minOf(16f, tokenSize.value * 0.64f).sp, fontWeight = FontWeight.Bold)
             avatarKey?.let { AvatarImage(it, Modifier.fillMaxSize()) }
             onlineAvatar?.let { LanAvatarImage(it, Modifier.fillMaxSize()) }
         }
         if (player.stunnedTurns > 0) {
-            Text("💫", fontSize = 13.sp, modifier = Modifier.offset(y = (-20).dp))
+            Text("💫", fontSize = if (occupants == 1) 13.sp else 8.sp,
+                modifier = Modifier.offset(y = if (occupants == 1) (-20).dp else (tokenSize * -0.32f)))
         }
     }
 }

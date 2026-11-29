@@ -2,14 +2,12 @@ package com.example.potionsanddungeons
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,10 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -90,12 +85,13 @@ internal fun BoardOptionsEditor(
     }
     CustomRuleSwitch("Усиление босса", options.bossUpgrades) { onChange(options.copy(bossUpgrades = it)) }
     if (options.bossUpgrades) {
-        Text("С ${BossUpgrade.SPEED.completedRounds + 1}-го хода босса: +1 шаг. " +
-            "С ${BossUpgrade.ATTACK.completedRounds + 1}-го: +1 к радиусу атаки.",
+        Text("После ${BossUpgrade.SPEED.completedRounds}-го хода босса: +1 шаг. " +
+            "После ${BossUpgrade.ATTACK.completedRounds}-го: +1 к радиусу атаки. " +
+            "С 14-го хода бонусы чередуются каждые два хода: сначала шаг, затем радиус атаки.",
             color = AppColors.textMuted, fontSize = AppFonts.hint)
     }
     if (cards.isNotEmpty() && options.deckRecipe == null) {
-        CustomRuleSwitch("Добавить мои карты (${cards.size})", options.customCards.isNotEmpty()) {
+        CustomRuleSwitch("Добавить мои зелья (${cards.size})", options.customCards.isNotEmpty()) {
             onChange(options.copy(customCards = if (it) cards else emptyList()))
         }
     }
@@ -110,7 +106,6 @@ internal fun CustomCardsScreen(cards: List<CustomCard>, onChange: (List<CustomCa
         save = { effects -> effects.map { it.name } },
         restore = { names -> names.map { CardId.valueOf(it) } }
     )) { mutableStateOf(emptyList()) }
-    var choosingEffect by rememberSaveable { mutableStateOf(false) }
     var testEngine by remember { mutableStateOf<GameEngine?>(null) }
     fun edit(index: Int) {
         val card = cards.getOrNull(index)
@@ -135,26 +130,15 @@ internal fun CustomCardsScreen(cards: List<CustomCard>, onChange: (List<CustomCa
         return
     }
 
-    if (choosingEffect) {
-        CardCatalogScreen(onSelectCard = {
-            if (effects.size < CustomCard.MAX_EFFECTS) effects = effects + it
-            choosingEffect = false
-        }, pickupOnly = true) { choosingEffect = false }
-        return
-    }
     val close = { if (editing == null) onBack() else editing = null }
     BackHandler(onBack = close)
     val index = editing
     val duplicate = cards.withIndex().any { it.index != index && it.value.name.equals(name.trim(), ignoreCase = true) }
-    val title = when {
-        index == null -> "Мои карты"
-        index < 0 -> "Новая карта"
-        else -> "Редактировать карту"
-    }
-    MenuPage(title, close, footer = {
+    val title = if (index == null) "Мои зелья" else "Алхимическая комната"
+    MenuPage(title, close, scroll = index == null, footer = {
         if (index == null) {
             Button(onClick = { edit(-1) }, enabled = cards.size < CustomCard.MAX_CARDS, modifier = Modifier.fillMaxWidth()) {
-                Text("Создать карту")
+                Text("Сварить зелье")
             }
         } else {
             OutlinedButton(onClick = ::startTest, enabled = effects.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
@@ -170,51 +154,30 @@ internal fun CustomCardsScreen(cards: List<CustomCard>, onChange: (List<CustomCa
                     onChange(if (index < 0) cards + card else cards.toMutableList().apply { this[index] = card })
                     editing = null
                 }, enabled = name.isNotBlank() && effects.isNotEmpty() && !duplicate, modifier = Modifier.weight(1f)) {
-                    Text("Сохранить")
+                    Text(if (index < 0) "Сварить зелье" else "Сохранить рецепт")
                 }
             }
         }
     }) {
         if (index == null) {
             if (cards.isEmpty()) MenuPanel {
-                Text("Создай зелье из готовых эффектов. Добавить свои зелья в колоду можно в настройках партии.", color = AppColors.textMuted)
+                Text("Свои зелья можно добавить в колоду в настройках партии.", color = AppColors.textMuted)
             }
-            if (cards.size == CustomCard.MAX_CARDS) Text("Можно сохранить до ${CustomCard.MAX_CARDS} карт.")
+            if (cards.size >= CustomCard.MAX_CARDS) Text("Можно сохранить до ${CustomCard.MAX_CARDS} зелий.")
             cards.forEachIndexed { cardIndex, card ->
                 MenuPanel { MenuLink(card.name, onClick = { edit(cardIndex) },
                     detail = card.effects.joinToString(" → ") { it.displayName() }) }
             }
         } else {
-            MenuPanel("Карточка") {
-                OutlinedTextField(name, { name = it.take(CustomCard.MAX_NAME) }, label = { Text("Название") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(flavor, { flavor = it.take(CustomCard.MAX_FLAVOR) }, label = { Text("Текст карты (необязательно)") },
-                    modifier = Modifier.fillMaxWidth(), maxLines = 4)
-                if (duplicate) Text("Карта с таким названием уже есть.", color = AppColors.accent)
-            }
-            MenuPanel("Эффекты при подборе") {
-                effects.forEachIndexed { position, effect ->
-                    Column {
-                        Text("${position + 1}. ${effect.displayName()}", fontWeight = FontWeight.Bold)
-                        Text(CARD_DESCRIPTIONS.getValue(effect), color = AppColors.textMuted)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(enabled = position > 0, onClick = {
-                                effects = effects.toMutableList().apply { add(position - 1, removeAt(position)) }
-                            }, modifier = Modifier.semantics { contentDescription = "Переместить эффект вверх" }) { Text("↑") }
-                            TextButton(enabled = position < effects.lastIndex, onClick = {
-                                effects = effects.toMutableList().apply { add(position + 1, removeAt(position)) }
-                            }, modifier = Modifier.semantics { contentDescription = "Переместить эффект вниз" }) { Text("↓") }
-                            TextButton(onClick = { effects = effects.toMutableList().apply { removeAt(position) } }) {
-                                Text("Убрать эффект")
-                            }
-                        }
-                    }
-                }
-                OutlinedButton(onClick = { choosingEffect = true }, enabled = effects.size < CustomCard.MAX_EFFECTS,
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (effects.size == CustomCard.MAX_EFFECTS) "Достигнут предел эффектов" else "Добавить эффект")
-                }
-            }
+            AlchemyRoom(
+                effects = effects,
+                onEffectsChange = { effects = it },
+                name = name,
+                onNameChange = { name = it.take(CustomCard.MAX_NAME) },
+                flavor = flavor,
+                onFlavorChange = { flavor = it.take(CustomCard.MAX_FLAVOR) },
+                duplicate = duplicate
+            )
         }
     }
 }

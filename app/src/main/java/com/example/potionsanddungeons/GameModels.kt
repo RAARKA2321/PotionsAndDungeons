@@ -32,6 +32,7 @@ enum class Wall(val number: Int, val vector: Cell) {
 }
 
 const val BOARD_SIZE = 5
+internal const val MAX_PLAYERS = 8
 val CENTER = boardCenter(BOARD_SIZE)
 val CORNERS = boardCorners(BOARD_SIZE)
 
@@ -42,19 +43,18 @@ fun boardCorners(size: Int): List<Cell> {
     return listOf(Cell(0, 0), Cell(edge, edge), Cell(0, edge), Cell(edge, 0))
 }
 
+internal fun boardPlayerStarts(size: Int): List<Cell> {
+    val mid = size / 2
+    val edge = size - 1
+    return boardCorners(size) + listOf(Cell(0, mid), Cell(edge, mid), Cell(mid, 0), Cell(mid, edge))
+}
+
 fun diagonalCellsFromCorner(corner: Cell, boardSize: Int = BOARD_SIZE): List<Cell> {
     val dr = if (corner.row == 0) 1 else -1
     val dc = if (corner.col == 0) 1 else -1
-    val cells = mutableListOf<Cell>()
-    var r = corner.row + dr
-    var c = corner.col + dc
-    val center = boardCenter(boardSize)
-    while (Cell(r, c).inBounds(boardSize) && Cell(r, c) != center) {
-        cells.add(Cell(r, c))
-        r += dr
-        c += dc
+    return (1..(boardSize - 2) / 2).map { step ->
+        Cell(corner.row + dr * step, corner.col + dc * step)
     }
-    return cells
 }
 
 fun Cell.inBounds(boardSize: Int = BOARD_SIZE) = row in 0 until boardSize && col in 0 until boardSize
@@ -160,7 +160,7 @@ data class BoardOptions(
     val bossUpgrades: Boolean = false
 ) {
     init {
-        require(size == BOARD_SIZE || size == 7)
+        require(size in BoardLayout.SIZES)
         require(customCards.size <= CustomCard.MAX_CARDS)
         require(layout == null || layout.size == size)
     }
@@ -168,7 +168,8 @@ data class BoardOptions(
 
 internal enum class BossUpgrade(val completedRounds: Int, val label: String) {
     SPEED(8, "Скорость"),
-    ATTACK(12, "Усиленная атака")
+    ATTACK(12, "Усиленная атака"),
+    SPEED_AND_ATTACK(14, "Скорость и атака")
 }
 
 

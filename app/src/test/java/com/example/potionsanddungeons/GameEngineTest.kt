@@ -38,7 +38,7 @@ class GameEngineTest {
     }
 
     @Test
-    fun bossUpgradesApplyOnlyAfterRoundsEightAndTwelveAndAddToPotionBonuses() {
+    fun bossUpgradesAfterRoundsEightAndTwelveThenAlternatesEveryTwoRounds() {
         val engine = GameEngine(false, Random(2), customRules = CustomRules(
             board = BoardOptions(size = 7, bossUpgrades = true)
         ))
@@ -82,9 +82,27 @@ class GameEngineTest {
         assertEquals(12, engine.completedBossRounds)
         assertEquals(2, engine.bossAttackRadiusBonus)
         assertTrue(Cell(3, 5) in engine.bossAttackZoneCells())
-        assertNull(engine.nextBossUpgrade)
+        assertEquals(BossUpgrade.SPEED, engine.nextBossUpgrade)
+        assertEquals(14, engine.nextBossUpgradeRound)
         completeRound()
         assertEquals(2, engine.bossAttackRadiusBonus)
+        assertEquals(1, engine.bossSpeedBonus)
+        completeRound()
+        assertEquals(2, engine.bossAttackRadiusBonus)
+        assertEquals(2, engine.bossSpeedBonus)
+        assertEquals(BossUpgrade.ATTACK, engine.nextBossUpgrade)
+        assertEquals(16, engine.nextBossUpgradeRound)
+        target.position = Cell(0, 0)
+        repeat(2) { completeRound() }
+        assertEquals(3, engine.bossAttackRadiusBonus)
+        assertEquals(2, engine.bossSpeedBonus)
+        assertEquals(BossUpgrade.SPEED, engine.nextBossUpgrade)
+        assertEquals(18, engine.nextBossUpgradeRound)
+        repeat(2) { completeRound() }
+        assertEquals(3, engine.bossAttackRadiusBonus)
+        assertEquals(3, engine.bossSpeedBonus)
+        assertEquals(BossUpgrade.ATTACK, engine.nextBossUpgrade)
+        assertEquals(20, engine.nextBossUpgradeRound)
     }
 
     @Test
@@ -226,6 +244,41 @@ class GameEngineTest {
         engine.advanceBossStep()
         assertEquals(Cell(2, 1), engine.bosses.single().position)
         assertTrue(engine.players.all { it.alive })
+    }
+
+    @Test
+    fun tenByTenBoardSpawnsPlayersTogetherAndMovesEachBoss() {
+        val start = Cell(0, 0)
+        val bosses = listOf(Cell(9, 9), Cell(9, 7), Cell(7, 9))
+        val layout = BoardLayout("Большое поле", 10, List(100) { Cell(it / 10, it % 10) }.toSet(),
+            List(MAX_PLAYERS) { start }, bosses)
+        val options = BoardOptions(10, layout = layout)
+        val engine = GameEngine(false, Random(1), customRules = CustomRules(board = options))
+        engine.setupGame(List(MAX_PLAYERS) { "Игрок ${it + 1}" })
+        assertEquals(List(MAX_PLAYERS) { start }, engine.players.map { it.position })
+        assertEquals(bosses, engine.bosses.map { it.position })
+        assertEquals(listOf(1, 2, 3), engine.bosses.map { it.slot })
+        assertTrue(engine.potions.none { it.position in bosses || it.position == start })
+
+        engine.awaitingBossMove = true
+        repeat(3) { assertTrue(engine.advanceBossStep()) }
+        assertFalse(engine.advanceBossStep())
+        assertTrue(engine.bosses.zip(bosses).all { (boss, previous) -> boss.position in previous.neighbors4(10) })
+        assertTrue(engine.players.all { it.alive })
+    }
+
+    @Test
+    fun duelWithSharedStartsStillHasThreeDistinctKeysAwayFromTheExit() {
+        val start = Cell(0, 0)
+        val layout = BoardLayout("Дуэль", 5, List(25) { Cell(it / 5, it % 5) }.toSet(),
+            List(4) { start }, listOf(Cell(0, 1), Cell(0, 2)))
+        val engine = GameEngine(false, Random(1), customRules = CustomRules(bossDuel = true,
+            board = BoardOptions(5, layout = layout)))
+        engine.setupGame(listOf("А"))
+        assertEquals(start, engine.duelExit)
+        assertEquals(3, engine.duelKeys.size)
+        assertFalse(start in engine.duelKeys)
+        assertTrue(engine.duelKeys.none { it in layout.bossStarts })
     }
 
     @Test
@@ -573,8 +626,8 @@ class GameEngineTest {
         assertEquals(1, engine.currentTurnIndex)
     }
     @Test
-    fun animatedInitiativePublishesOrderAfterAllRolls() {
-        val engine = GameEngine(true, ScriptedRolls(4, 1), animateD4 = true)
+    fun animatedInitiativePublishesOrderAfterAllRollsInOldRecordings() {
+        val engine = GameEngine(true, ScriptedRolls(4, 1), animateD4 = true, legacyTurnOrderAnimation = true)
         engine.setupGame(listOf("A", "B"))
         assertTrue(engine.turnOrder.isEmpty())
         assertEquals(listOf(4, 1), engine.d4Rolls.toList())
@@ -582,6 +635,16 @@ class GameEngineTest {
         assertTrue(engine.turnOrder.isEmpty())
         engine.finishD4Animation()
         assertEquals(listOf("A", "B"), engine.turnOrder.map { it.name })
+    }
+
+    @Test
+    fun hidesInitiativeRollsButPreservesOrderAndEffectRolls() {
+        val engine = GameEngine(true, ScriptedRolls(1, 4, 2), animateD4 = true)
+        engine.setupGame(listOf("A", "B"))
+        assertEquals(listOf("B", "A"), engine.turnOrder.map { it.name })
+        assertTrue(engine.d4Rolls.isEmpty())
+        engine.withD4 {}
+        assertEquals(listOf(2), engine.d4Rolls.toList())
     }
 
     @Test

@@ -42,13 +42,16 @@ internal fun BoardLayout.toJson(): JSONObject = JSONObject()
     .put("size", size)
     .put("tiles", JSONArray(tiles.map { it.row * size + it.col }.sorted()))
     .put("starts", JSONArray(starts.map { it.row * size + it.col }))
-    .put("bossStart", bossStart.row * size + bossStart.col)
+    .apply {
+        if (bossStarts.size == 1) put("bossStart", bossStart.row * size + bossStart.col)
+        else put("bossStarts", JSONArray(bossStarts.map { it.row * size + it.col }))
+    }
     .put("potions", JSONArray(potions.map { it.row * size + it.col }.sorted()))
     .put("doors", JSONArray(doors.map { it.row * size + it.col }.sorted()))
 
 internal fun readBoardLayout(json: JSONObject): BoardLayout {
     val size = json.getInt("size")
-    require(size == BOARD_SIZE || size == 7)
+    require(size in BoardLayout.SIZES)
     fun decode(index: Int): Cell {
         require(index in 0 until size * size)
         return Cell(index / size, index % size)
@@ -58,8 +61,9 @@ internal fun readBoardLayout(json: JSONObject): BoardLayout {
         require(array.length() <= size * size)
         return List(array.length()) { decode(array.getInt(it)) }
     }
+    val bossStarts = if (json.has("bossStarts")) cells("bossStarts") else listOf(decode(json.getInt("bossStart")))
     return BoardLayout(json.getString("name"), size, cells("tiles").toSet(), cells("starts"),
-        decode(json.getInt("bossStart")), cells("potions").toSet(), cells("doors").toSet())
+        bossStarts, cells("potions").toSet(), cells("doors").toSet())
 }
 
 internal fun List<CustomCard>.toJson(): JSONArray = JSONArray().also { cards ->

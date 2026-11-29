@@ -224,8 +224,8 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (section == 0) {
-                    (0..4).forEach { index ->
-                        val isBoss = index == 4
+                    (0..MAX_PLAYERS).forEach { index ->
+                        val isBoss = index == MAX_PLAYERS
                         val avatarKey = if (isBoss) "boss" else "player$index"
                         MenuPanel {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

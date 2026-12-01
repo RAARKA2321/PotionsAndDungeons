@@ -27,6 +27,11 @@ class Room:
     key: str = field(default_factory=lambda: secrets.token_hex(32))
     pending: dict = field(default_factory=dict)
     guests: set = field(default_factory=set)
+    title: str = ""
+    protocol: int = 0
+    players: int = 1
+    capacity: int = 8
+    joinable: bool = True
 
 
 async def read_message(reader):
@@ -79,7 +84,14 @@ class Relay:
             request = await asyncio.wait_for(read_message(reader), 5)
             role = request.get("role")
             if role == "host":
-                await self.host(reader, writer)
+                await self.host(reader, writer, request)
+            elif role == "list":
+                protocol = request.get("protocol")
+                await send(writer, type="rooms", rooms=[
+                    dict(code=code, title=room.title, players=room.players, capacity=room.capacity)
+                    for code, room in self.rooms.items()
+                    if type(protocol) is int and room.protocol == protocol and room.title and room.joinable
+                ])
             elif role == "guest":
                 await self.guest(reader, writer, request)
             elif role == "peer":
@@ -92,7 +104,7 @@ class Relay:
             self.connections -= 1
             writer.close()
 
-    async def host(self, reader, writer):
+    async def host(self, reader, writer, request):
         if len(self.rooms) >= 128:
             await send(writer, type="rejected")
             return
@@ -100,14 +112,25 @@ class Relay:
         while code in self.rooms:
             code = f"{secrets.randbelow(1_000_000):06d}"
         room = self.rooms[code] = Room(writer)
-        closed = asyncio.create_task(reader.read(1))
+        title, protocol = request.get("title"), request.get("protocol")
+        if isinstance(title, str) and type(protocol) is int:
+            room.title = " ".join(title.split())[:32].encode("utf-8", errors="replace").decode("utf-8")
+            room.protocol = protocol
+        update = asyncio.create_task(read_message(reader))
         try:
-            await send(writer, type="room", code=code, key=room.key)
-            while not (await asyncio.wait([closed], timeout=10))[0]:
+            await send(writer, type="room", code=code, key=room.key, directory=True)
+            while True:
+                if (await asyncio.wait([update], timeout=10))[0]:
+                    state = update.result()
+                    players = state.get("players")
+                    if state.get("type") == "listing" and type(players) is int and 1 <= players <= room.capacity:
+                        room.players = players
+                        room.joinable = state.get("open") is True and players < room.capacity
+                    update = asyncio.create_task(read_message(reader))
                 await send(writer, type="ping")
         finally:
-            closed.cancel()
-            await asyncio.gather(closed, return_exceptions=True)
+            update.cancel()
+            await asyncio.gather(update, return_exceptions=True)
             self.rooms.pop(code)
             for guest in room.guests:
                 guest.close()

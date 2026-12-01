@@ -18,8 +18,8 @@ android {
         applicationId = "com.example.potionsanddungeons"
         minSdk = 24
         targetSdk = 37
-        versionCode = 22
-        versionName = "1.10.2"
+        versionCode = 23
+        versionName = "1.11.0"
         buildConfigField("String", "RELAY_ENDPOINT", "\"$relayEndpoint\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

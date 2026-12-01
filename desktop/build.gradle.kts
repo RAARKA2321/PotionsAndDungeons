@@ -6,7 +6,7 @@ plugins {
 }
 
 val desktopTarget = providers.gradleProperty("desktopTarget").orNull
-version = "1.10.2"
+version = "1.11.0"
 
 sourceSets.main { resources.srcDir("../app/src/main/resources") }
 

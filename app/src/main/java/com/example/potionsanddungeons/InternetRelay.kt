@@ -18,35 +18,28 @@ internal class InternetRelay(private val endpoint: String) {
     private val host = endpoint.substringBeforeLast(':', endpoint)
     private val port = if (':' in endpoint) endpoint.substringAfterLast(':').toIntOrNull() else 8443
 
-    suspend fun prepare() {
-        if (endpoint.startsWith("wss://")) awaitWebSocketRelay(endpoint)
-    }
-
-    suspend fun listRooms(): List<ListedRoom> {
-        prepare()
-        return withContext(Dispatchers.IO) {
-            connect(JSONObject().put("role", "list").put("protocol", PROTOCOL)).use { transport ->
-                val response = read(transport)
-                val rooms = response.optJSONArray("rooms")
-                if (response.optString("type") != "rooms" || rooms == null) {
-                    throw IOException("Server room directory unavailable")
-                }
-                List(rooms.length().coerceAtMost(128), rooms::optJSONObject).mapNotNull { room ->
-                    val code = room?.optString("code") ?: return@mapNotNull null
-                    val title = room.optString("title").take(32)
-                    val players = room.optInt("players")
-                    val capacity = room.optInt("capacity")
-                    if (code.length == 6 && code.all { it in '0'..'9' } && title.isNotBlank() &&
-                        capacity in 2..MAX_PLAYERS && players in 1 until capacity
-                    ) ListedRoom(code, title, players, capacity) else null
-                }
+    suspend fun listRooms(): List<ListedRoom> = withContext(Dispatchers.IO) {
+        connect(JSONObject().put("role", "list").put("protocol", PROTOCOL), waitForStartup = true).use { transport ->
+            val response = read(transport)
+            val rooms = response.optJSONArray("rooms")
+            if (response.optString("type") != "rooms" || rooms == null) {
+                throw IOException("Server room directory unavailable")
+            }
+            List(rooms.length().coerceAtMost(128), rooms::optJSONObject).mapNotNull { room ->
+                val code = room?.optString("code") ?: return@mapNotNull null
+                val title = room.optString("title").take(32)
+                val players = room.optInt("players")
+                val capacity = room.optInt("capacity")
+                if (code.length == 6 && code.all { it in '0'..'9' } && title.isNotBlank() &&
+                    capacity in 2..MAX_PLAYERS && players in 1 until capacity
+                ) ListedRoom(code, title, players, capacity) else null
             }
         }
     }
 
-    fun connect(request: JSONObject): RoomTransport {
+    suspend fun connect(request: JSONObject, waitForStartup: Boolean = false): RoomTransport {
         if (endpoint.startsWith("wss://")) {
-            val transport = WebSocketRoomTransport(endpoint)
+            val transport = openWebSocketRelay(endpoint, waitForStartup)
             return sendHandshake(transport, request)
         }
         if (host.isBlank() || port == null || port !in 1..65535) {

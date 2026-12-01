@@ -170,11 +170,10 @@ internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLoca
             var control: RoomTransport? = null
             var uploader: Job? = null
             try {
-                service.prepare()
                 val reply = withContext(Dispatchers.IO) {
                     val request = JSONObject().put("role", "host").put("protocol", PROTOCOL)
                     if (listed) request.put("title", cleanName(name, 0))
-                    val socket = service.connect(request)
+                    val socket = service.connect(request, waitForStartup = true)
                     control = socket
                     service.read(socket).also { socket.timeoutMillis = 25_000 }
                 }
@@ -292,7 +291,7 @@ internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLoca
                             socket.connect(InetSocketAddress(ip, PORT), 4500)
                         }
                     } else {
-                        val guest = service.connect(JSONObject().put("role", "guest").put("code", joinCode))
+                        val guest = service.connect(JSONObject().put("role", "guest").put("code", joinCode), waitForStartup = true)
                         opened = guest
                         if (service.read(guest).optString("type") != "ready") {
                             throw IOException("Relay rejected room code")

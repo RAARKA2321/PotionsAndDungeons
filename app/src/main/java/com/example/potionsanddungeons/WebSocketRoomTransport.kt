@@ -1,10 +1,6 @@
 package com.example.potionsanddungeons
 
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -19,17 +15,13 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
 
 private const val HANDSHAKE_TIMEOUT_MS = 6500
+private const val STARTUP_TIMEOUT_MS = 85_000L
 private val relayHttpClient = OkHttpClient.Builder()
     .connectTimeout(HANDSHAKE_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
     .pingInterval(20, TimeUnit.SECONDS)
     .followRedirects(false)
-    .build()
-
-private val relayHealthClient = relayHttpClient.newBuilder()
-    .readTimeout(70, TimeUnit.SECONDS)
     .build()
 
 private fun relayHost(endpoint: String): String {
@@ -45,30 +37,21 @@ private fun relayHost(endpoint: String): String {
     return uri.rawAuthority
 }
 
-internal suspend fun awaitWebSocketRelay(endpoint: String) {
-    val request = Request.Builder().url("https://${relayHost(endpoint)}/healthz").build()
-    val ready = withTimeoutOrNull(85_000L) {
-        while (!relayHealthClient.newCall(request).isRelayReady()) delay(1500L)
-        true
-    }
-    if (ready != true) throw SocketTimeoutException("Timed out waiting for the relay to start")
-}
+private class RelayUpgradeException(val status: Int, cause: Throwable) : IOException("Relay returned HTTP $status", cause)
 
-private suspend fun Call.isRelayReady(): Boolean = suspendCancellableCoroutine { continuation ->
-    continuation.invokeOnCancellation { cancel() }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) = continuation.resume(false)
-
-        override fun onResponse(call: Call, response: Response) {
-            val ready = response.use {
-                runCatching {
-                    // A custom relay can expose only its WebSocket route.
-                    it.code == 404 || (it.isSuccessful && it.peekBody(16).string().trim() == "OK")
-                }.getOrDefault(false)
-            }
-            continuation.resume(ready)
+internal suspend fun openWebSocketRelay(endpoint: String, waitForStartup: Boolean): RoomTransport {
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(STARTUP_TIMEOUT_MS)
+    while (true) {
+        try {
+            return WebSocketRoomTransport(endpoint)
+        } catch (error: IOException) {
+            val starting = error is SocketTimeoutException || error.cause is SocketTimeoutException ||
+                (error is RelayUpgradeException && error.status in 502..504)
+            val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            if (!waitForStartup || !starting || remaining <= HANDSHAKE_TIMEOUT_MS) throw error
+            delay(minOf(1500L, remaining - HANDSHAKE_TIMEOUT_MS))
         }
-    })
+    }
 }
 
 internal class WebSocketRoomTransport(endpoint: String) : WebSocketListener(), RoomTransport {
@@ -116,7 +99,7 @@ internal class WebSocketRoomTransport(endpoint: String) : WebSocketListener(), R
     }
 
     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-        finish(IOException("Relay connection failed", t))
+        finish(if (response != null) RelayUpgradeException(response.code, t) else IOException("Relay connection failed", t))
     }
 
     override fun read(): String {

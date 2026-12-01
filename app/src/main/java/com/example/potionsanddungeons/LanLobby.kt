@@ -19,7 +19,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,9 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.io.IOException
 
 private enum class NetworkMode(val title: String) {
-    WIFI("Wi‑Fi"), VPN("VPN"), INTERNET("Интернет")
+    INTERNET("Интернет"), WIFI("Wi‑Fi")
 }
 
 @Composable
@@ -40,13 +43,12 @@ internal fun LanLobby(
     room: LanRoom, customCards: List<CustomCard>, layouts: List<BoardLayout>,
     presetLibrary: PartyPresetLibrary, onBack: () -> Unit
 ) {
-    var mode by rememberSaveable { mutableStateOf(NetworkMode.WIFI) }
+    var mode by rememberSaveable { mutableStateOf(NetworkMode.INTERNET) }
     val online = mode == NetworkMode.INTERNET
-    val vpn = mode == NetworkMode.VPN
     var endpoint by rememberSaveable { mutableStateOf(defaultRelayEndpoint) }
-    var name by rememberSaveable { mutableStateOf("") }
+    val namePreferences = rememberGamePreferences("online_name")
+    var name by rememberSaveable { mutableStateOf(namePreferences.values()["name"].orEmpty().take(20)) }
     var address by rememberSaveable { mutableStateOf("") }
-    var vpnAddress by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     val network = rememberNetworkAccess()
     val preferences = rememberGamePreferences("online_avatar")
@@ -54,9 +56,29 @@ internal fun LanLobby(
     val avatar = if (!room.connected) savedAvatar?.let { loadLanAvatar(it) } else null
     val canEnterRoom = !room.busy && (savedAvatar == null || avatar != null)
     var rulesExpanded by rememberSaveable { mutableStateOf(false) }
-    var joining by rememberSaveable { mutableStateOf(false) }
+    var joining by rememberSaveable { mutableStateOf(true) }
+    var listed by rememberSaveable { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+    var rooms by remember { mutableStateOf(emptyList<ListedRoom>()) }
+    var loadingRooms by remember { mutableStateOf(false) }
+    var roomListFailed by remember { mutableStateOf(false) }
     var showDeckEditor by rememberSaveable { mutableStateOf(false) }
     val deckProblem = room.boardOptions.deckProblem(room.dlcEnabled)
+    val browse = online && joining && !room.connected && endpoint.isNotBlank()
+    LaunchedEffect(browse, endpoint, refresh) {
+        if (browse) {
+            rooms = emptyList()
+            roomListFailed = false
+            loadingRooms = true
+            try {
+                rooms = InternetRelay(endpoint.trim()).listRooms()
+            } catch (_: IOException) {
+                roomListFailed = true
+            } finally {
+                loadingRooms = false
+            }
+        }
+    }
 
     if (showDeckEditor && room.connected && room.hosting) {
         DeckEditorScreen(room.boardOptions, customCards, room.dlcEnabled,
@@ -79,15 +101,15 @@ internal fun LanLobby(
                 Button(onClick = {
                     if (joining) {
                         if (online) room.joinOnline(endpoint, code, name, avatar)
-                        else network.request { room.join(address, code, name, viaVpn = vpn, avatar = avatar) }
+                        else network.request { room.join(address, code, name, avatar) }
                     } else {
-                        if (online) room.hostOnline(endpoint, name, avatar)
-                        else network.request { room.host(name, vpnAddress.takeIf { vpn }, avatar) }
+                        if (online) room.hostOnline(endpoint, name, avatar, listed)
+                        else network.request { room.host(name, avatar) }
                     }
                 }, enabled = canEnterRoom && if (joining) {
                     code.length == 6 && (if (online) endpoint else address).isNotBlank()
                 } else {
-                    (!online || endpoint.isNotBlank()) && (!vpn || vpnAddress.isNotBlank())
+                    !online || endpoint.isNotBlank()
                 }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (joining) "Подключиться" else "Создать комнату")
                 }
@@ -164,7 +186,6 @@ internal fun LanLobby(
                 }
                 Text(when (mode) {
                     NetworkMode.WIFI -> "Подключитесь к одной сети Wi‑Fi."
-                    NetworkMode.VPN -> "Подключитесь к одной VPN-сети."
                     NetworkMode.INTERNET -> "Можно играть из разных сетей."
                 }, color = AppColors.textMuted)
                 if (online && defaultRelayEndpoint.isBlank()) {
@@ -173,7 +194,10 @@ internal fun LanLobby(
                 }
             }
             MenuPanel("Игрок") {
-                OutlinedTextField(name, { name = it.take(20) }, label = { Text("Твоё имя") },
+                OutlinedTextField(name, {
+                    name = it.take(20)
+                    namePreferences.put(mapOf("name" to name))
+                }, label = { Text("Твоё имя") }, enabled = !room.busy,
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 LanAvatarPicker(savedAvatar, avatar, enabled = !room.busy) { value ->
                     preferences.put(mapOf("crop" to value))
@@ -183,17 +207,36 @@ internal fun LanLobby(
             if (joining) {
                 MenuPanel("Данные комнаты") {
                     if (!online) {
-                        OutlinedTextField(address, { address = it.take(15) }, label = { Text(if (vpn) "VPN IPv4 ведущего" else "IP-адрес ведущего") },
+                        OutlinedTextField(address, { address = it.take(15) }, label = { Text("IP-адрес ведущего") },
                             singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Код комнаты") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-            } else {
-                if (vpn) MenuPanel("Адрес комнаты") {
-                    OutlinedTextField(vpnAddress, { vpnAddress = it.take(15) }, label = { Text("Твой VPN IPv4") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (browse) MenuPanel("Открытые комнаты") {
+                    Text(when {
+                        loadingRooms -> "Загружаю список. После простоя серверу может понадобиться около минуты."
+                        roomListFailed -> "Список недоступен. Можно подключиться по коду комнаты."
+                        rooms.isEmpty() -> "Сейчас открытых комнат нет."
+                        else -> "Выбери комнату, чтобы подключиться."
+                    }, color = AppColors.textMuted)
+                    rooms.forEach { entry ->
+                        OutlinedButton(onClick = {
+                            code = entry.code
+                            room.joinOnline(endpoint, entry.code, name, avatar)
+                        }, enabled = canEnterRoom, modifier = Modifier.fillMaxWidth()) {
+                            Text("${entry.title} · ${entry.players}/${entry.capacity}",
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    TextButton(onClick = { refresh++ }, enabled = !loadingRooms && !room.busy) {
+                        Text("Обновить список")
+                    }
                 }
+            } else if (online) MenuPanel("Видимость комнаты") {
+                CustomRuleSwitch("Показать в списке открытых комнат", listed) { if (!room.busy) listed = it }
+                Text(if (listed) "В списке будет видно имя ведущего."
+                    else "Игроки смогут зайти по коду комнаты.", color = AppColors.textMuted)
             }
         }
         if (!online && network.denied) Text("Для сетевой игры разреши доступ к локальной сети в настройках Android.")

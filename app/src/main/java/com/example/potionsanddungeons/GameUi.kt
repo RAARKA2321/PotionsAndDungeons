@@ -393,13 +393,16 @@ internal fun SetupScreen(
     }
     var playerCount by rememberSaveable { mutableIntStateOf(initialNames.size.coerceIn(2, MAX_PLAYERS)) }
     var botCount by rememberSaveable { mutableIntStateOf(initialBotCount.coerceAtMost(playerCount - 1)) }
+    val namePreferences = rememberGamePreferences("local_names")
     var names by rememberSaveable(
         stateSaver = listSaver<List<String>, String>(
             save = { it }, restore = { saved -> List(MAX_PLAYERS) { saved.getOrNull(it) ?: "Игрок ${it + 1}" } }
         )
     ) {
         mutableStateOf(
-            List(MAX_PLAYERS) { i -> initialNames.getOrNull(i) ?: "Игрок ${i + 1}" }
+            namePreferences.values().let { saved ->
+                List(MAX_PLAYERS) { i -> saved[i.toString()] ?: initialNames.getOrNull(i) ?: "Игрок ${i + 1}" }
+            }
         )
     }
 
@@ -496,7 +499,10 @@ internal fun SetupScreen(
                         Box(Modifier.size(14.dp).background(playerPalette[index], CircleShape))
                         OutlinedTextField(
                             value = names[index],
-                            onValueChange = { value -> names = names.mapIndexed { i, name -> if (i == index) value else name } },
+                            onValueChange = { value ->
+                                names = names.toMutableList().apply { this[index] = value }
+                                namePreferences.put(mapOf(index.toString() to value))
+                            },
                             label = { Text((if (isBot) "Имя бота " else "Имя игрока ") + (index + 1)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)

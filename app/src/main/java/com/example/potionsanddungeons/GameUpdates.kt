@@ -10,7 +10,8 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal const val GAME_RELEASES_URL = "https://github.com/RAARKA2321/PotionsAndDungeons/releases"
+internal const val GAME_REPOSITORY_URL = "https://github.com/RAARKA2321/PotionsAndDungeons"
+internal const val GAME_RELEASES_URL = "$GAME_REPOSITORY_URL/releases"
 private const val RELEASE_API = "https://api.github.com/repos/RAARKA2321/PotionsAndDungeons/releases/latest"
 private const val MAX_METADATA_BYTES = 512 * 1024
 private val stableVersion = Regex("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}")

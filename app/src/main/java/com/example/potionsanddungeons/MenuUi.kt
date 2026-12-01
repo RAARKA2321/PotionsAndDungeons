@@ -9,11 +9,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -80,12 +85,15 @@ internal fun HomeMenu(
     onNetwork: () -> Unit, onTutorial: () -> Unit, onRules: () -> Unit, onCatalog: () -> Unit,
     onLayouts: () -> Unit, onCards: () -> Unit, onAppearance: () -> Unit
 ) {
+    val browser = LocalUriHandler.current
+    val updates = LocalUpdates.current
+    var reportError by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 18.dp), contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth >= 760.dp
         Column(Modifier.widthIn(max = 1000.dp).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(vertical = if (wide) 32.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = onAppearance, modifier = Modifier.align(Alignment.End)) {
-                Text(if (LocalUpdates.current?.hasUpdate == true) "Настройки · есть обновление" else "Настройки")
+                Text(if (updates?.hasUpdate == true) "Настройки · есть обновление" else "Настройки")
             }
             HomeHero(wide)
             val panelHeight = if (wide) Modifier.fillMaxHeight() else Modifier
@@ -126,8 +134,22 @@ internal fun HomeMenu(
                 workshop()
                 guide()
             }
-            TextButton(onClick = onVersion, modifier = Modifier.align(Alignment.End)) {
-                Text("Версия $version", color = AppColors.textMuted, fontSize = AppFonts.legend)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    reportError = runCatching {
+                        browser.openUri(bugReportUrl(version, updates?.platform?.target))
+                    }.isFailure
+                }) {
+                    Text("Сообщить об ошибке")
+                }
+                TextButton(onClick = onVersion) {
+                    Text("Версия $version", color = AppColors.textMuted, fontSize = AppFonts.legend)
+                }
+            }
+            if (reportError) {
+                Text("Не удалось открыть браузер. Ошибку можно описать в разделе Issues проекта на GitHub.",
+                    color = AppColors.textMuted, fontSize = AppFonts.hint)
             }
         }
     }

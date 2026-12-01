@@ -30,8 +30,8 @@ class LanAvatarTest {
     @Test
     fun roomKeepsAvatarsDlcAndBoardRulesThroughRematch() = runBlocking {
         withContext(Dispatchers.Main) {
-            val host = LanRoom(InetAddress::getByName)
-            val guest = LanRoom(InetAddress::getByName)
+            val host = LanRoom({ InetAddress.getByName("127.0.0.1") })
+            val guest = LanRoom({ InetAddress.getByName("127.0.0.1") })
             val hostAvatar = LanAvatar.fromPixels(IntArray(LAN_AVATAR_SIZE * LAN_AVATAR_SIZE) { 0xff992244.toInt() })
             val guestAvatar = LanAvatar.fromPixels(IntArray(LAN_AVATAR_SIZE * LAN_AVATAR_SIZE) { 0xff228833.toInt() })
             val expected = mapOf(0 to hostAvatar, 1 to guestAvatar)
@@ -43,10 +43,10 @@ class LanAvatarTest {
             val recipe = DeckRecipe(mapOf(CardId.SLOWDOWN to 0, CardId.SHIELD to 6), mapOf(special.name to 2))
             val board = BoardOptions(10, PotionPlacement.EVERY_CELL, listOf(special), layout, recipe, bossUpgrades = true)
             try {
-                host.host("Ведущий", vpnAddress = "127.0.0.1", avatar = hostAvatar)
+                host.host("Ведущий", avatar = hostAvatar)
                 awaitState { !host.busy }
                 assertTrue(host.status, host.connected)
-                guest.join(host.hostAddress, host.roomCode, "Гость", viaVpn = true, avatar = guestAvatar)
+                guest.join(host.hostAddress, host.roomCode, "Гость", avatar = guestAvatar)
                 awaitState { guest.names.size == 2 || !guest.busy && !guest.connected }
                 assertTrue("${guest.status} [${host.status}]", guest.connected)
                 assertEquals(expected, host.avatars)
@@ -106,18 +106,18 @@ class LanAvatarTest {
     @Test
     fun roomAdmitsSevenGuestsAndStartsEightHumanPlayers() = runBlocking {
         withContext(Dispatchers.Main) {
-            val host = LanRoom(InetAddress::getByName)
-            val guests = List(MAX_PLAYERS) { LanRoom(InetAddress::getByName) }
+            val host = LanRoom({ InetAddress.getByName("127.0.0.1") })
+            val guests = List(MAX_PLAYERS) { LanRoom({ InetAddress.getByName("127.0.0.1") }) }
             try {
-                host.host("Ведущий", vpnAddress = "127.0.0.1")
+                host.host("Ведущий")
                 awaitState { host.connected }
                 guests.take(MAX_PLAYERS - 1).forEachIndexed { index, guest ->
-                    guest.join(host.hostAddress, host.roomCode, "Гость ${index + 1}", viaVpn = true)
+                    guest.join(host.hostAddress, host.roomCode, "Гость ${index + 1}")
                     awaitState { guest.names.size == index + 2 }
                     assertEquals(index + 1, guest.seat)
                 }
                 val extra = guests.last()
-                extra.join(host.hostAddress, host.roomCode, "Лишний гость", viaVpn = true)
+                extra.join(host.hostAddress, host.roomCode, "Лишний гость")
                 awaitState { !extra.busy }
                 assertFalse(extra.connected)
                 assertEquals(MAX_PLAYERS, host.names.size)
@@ -139,13 +139,13 @@ class LanAvatarTest {
     @Test
     fun hostDrivesBotRollMovementAndPotionOnBothClients() = runBlocking {
         withContext(Dispatchers.Main) {
-            val host = LanRoom(InetAddress::getByName)
-            val guest = LanRoom(InetAddress::getByName)
+            val host = LanRoom({ InetAddress.getByName("127.0.0.1") })
+            val guest = LanRoom({ InetAddress.getByName("127.0.0.1") })
             try {
-                host.host("Ведущий", vpnAddress = "127.0.0.1")
+                host.host("Ведущий")
                 awaitState { host.connected }
                 host.configureBots(1)
-                guest.join(host.hostAddress, host.roomCode, "Гость", viaVpn = true)
+                guest.join(host.hostAddress, host.roomCode, "Гость")
                 awaitState { guest.names.size == 3 }
                 assertEquals(1, guest.seat)
                 host.configureBots(0)

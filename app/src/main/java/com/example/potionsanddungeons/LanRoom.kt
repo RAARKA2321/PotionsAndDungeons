@@ -28,7 +28,7 @@ import java.util.Locale
 import java.util.UUID
 
 private const val PORT = 48473
-private const val PROTOCOL = 10
+internal const val PROTOCOL = 10
 internal const val MAX_FRAME = 2 * 1024 * 1024
 
 internal fun readLanFrame(input: DataInputStream): String {
@@ -60,15 +60,15 @@ private class Connection(val transport: RoomTransport) {
 
 internal data class LanRoll(val revision: Int, val value: Int, val sides: Int)
 
-internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::parseIpv4) {
+internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLocalAddress) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connections = mutableSetOf<Connection>()
     private data class Seat(val name: String, val token: String, var connection: Connection?, val avatar: LanAvatar?)
     private val seats = mutableListOf<Seat>()
     private var server: ServerSocket? = null
     private var relayControl: RoomTransport? = null
+    private var listingUpdates: Channel<String>? = null
     private var relay: InternetRelay? = null
-    private var joiningViaVpn = false
     private var hostConnection: Connection? = null
     private var match: MatchRecording? = null
     private var revision = 0
@@ -118,7 +118,7 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
 
     val canEditBots: Boolean get() = hosting && connected && match == null
 
-    fun host(name: String, vpnAddress: String? = null, avatar: LanAvatar? = null) {
+    fun host(name: String, avatar: LanAvatar? = null) {
         if (busy || connected) return
         localAvatar = avatar
         hosting = true
@@ -126,14 +126,8 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         status = "Создаю комнату…"
         scope.launch {
             try {
-                val vpnIp = vpnAddress?.let {
-                    resolveIpv4(it.trim()) ?: throw IOException("Invalid VPN IPv4 address")
-                }
                 val listener = withContext(Dispatchers.IO) {
-                    // Userspace VPNs can forward incoming traffic to loopback.
-                    val bindAddress = if (vpnIp == null) {
-                        findLocalAddress() ?: throw IOException("Нет адреса в локальной сети")
-                    } else null
+                    val bindAddress = localAddress() ?: throw IOException("Нет адреса в локальной сети")
                     ServerSocket().apply {
                         try {
                             reuseAddress = true
@@ -145,13 +139,11 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
                     }
                 }
                 server = listener
-                hostAddress = (vpnIp ?: listener.inetAddress).hostAddress.orEmpty()
+                hostAddress = listener.inetAddress.hostAddress.orEmpty()
                 openRoom(name, String.format(Locale.ROOT, "%06d", SecureRandom().nextInt(1_000_000)))
                 while (isActive) {
                     val socket = withContext(Dispatchers.IO) { listener.accept() }
-                    val acceptedAddress = vpnIp == null || socket.localAddress == vpnIp ||
-                        socket.localAddress.isLoopbackAddress
-                    if (!acceptedAddress || connections.size >= 8) socket.close()
+                    if (connections.size >= MAX_PLAYERS) socket.close()
                     else attach(Connection(SocketRoomTransport(socket)))
                 }
             } catch (_: IOException) {
@@ -160,14 +152,13 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
                     connected = false
                     busy = false
                     paused = engine != null
-                    status = if (vpnAddress == null) "Не удалось открыть комнату. Проверь подключение к Wi‑Fi."
-                    else "Не удалось открыть комнату. Включи VPN и проверь свой IPv4-адрес."
+                    status = "Не удалось открыть комнату. Проверь подключение к Wi‑Fi."
                 }
             }
         }
     }
 
-    fun hostOnline(endpoint: String, name: String, avatar: LanAvatar? = null) {
+    fun hostOnline(endpoint: String, name: String, avatar: LanAvatar? = null, listed: Boolean = false) {
         if (busy || connected) return
         localAvatar = avatar
         hosting = true
@@ -177,10 +168,13 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         val service = InternetRelay(endpoint.trim())
         scope.launch {
             var control: RoomTransport? = null
+            var uploader: Job? = null
             try {
                 service.prepare()
                 val reply = withContext(Dispatchers.IO) {
-                    val socket = service.connect(JSONObject().put("role", "host"))
+                    val request = JSONObject().put("role", "host").put("protocol", PROTOCOL)
+                    if (listed) request.put("title", cleanName(name, 0))
+                    val socket = service.connect(request)
                     control = socket
                     service.read(socket).also { socket.timeoutMillis = 25_000 }
                 }
@@ -188,6 +182,17 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
                 val socket = checkNotNull(control)
                 relayControl = socket
                 openRoom(name, reply.optString("code"))
+                if (listed && reply.optBoolean("directory")) {
+                    val updates = Channel<String>(Channel.CONFLATED)
+                    listingUpdates = updates
+                    uploader = launch(Dispatchers.IO) {
+                        try {
+                            for (update in updates) socket.write(update)
+                        } catch (_: IOException) {
+                            runCatching { socket.close() }
+                        }
+                    }
+                }
                 val key = reply.optString("key")
                 while (isActive) {
                     val event = withContext(Dispatchers.IO) { service.read(socket) }
@@ -209,6 +214,9 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
                     status = "Связь с сервером потеряна. Проверь адрес сервера и подключение к интернету."
                 }
             } finally {
+                listingUpdates?.close()
+                listingUpdates = null
+                uploader?.cancel()
                 runCatching { control?.close() }
                 relayControl = null
                 connections.toList().forEach(Connection::close)
@@ -243,11 +251,10 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         status = "Ожидаем игроков"
     }
 
-    fun join(host: String, code: String, name: String, viaVpn: Boolean = false, avatar: LanAvatar? = null) {
+    fun join(host: String, code: String, name: String, avatar: LanAvatar? = null) {
         if (busy || connected || hosting) return
         localAvatar = avatar
         relay = null
-        joiningViaVpn = viaVpn
         address = host.trim()
         joinCode = code.trim()
         joinName = name
@@ -277,7 +284,7 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
             try {
                 val socket = withContext(Dispatchers.IO) {
                     if (service == null) {
-                        val ip = resolveIpv4(address)?.takeIf { joiningViaVpn || it.isSiteLocalAddress }
+                        val ip = parseIpv4(address)?.takeIf { it.isSiteLocalAddress || it == localAddress() }
                             ?: throw IOException("Invalid room IPv4 address")
                         val socket = Socket()
                         SocketRoomTransport(socket).also {
@@ -304,7 +311,6 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
                 busy = false
                 status = when {
                     service != null -> "Не удалось подключиться. Проверь код комнаты, адрес сервера и интернет."
-                    joiningViaVpn -> "Не удалось подключиться. Проверь адрес ведущего и общую VPN-сеть."
                     else -> "Не удалось подключиться. Проверь адрес и общую Wi‑Fi сеть."
                 }
             } finally {
@@ -482,6 +488,8 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         names = players + bots
         updateAvatars()
         paused = seats.drop(1).any { it.connection == null }
+        listingUpdates?.trySend(JSONObject().put("type", "listing").put("players", names.size)
+            .put("open", match == null && !paused && names.size < MAX_PLAYERS).toString())
         status = if (paused) "Ждём переподключения игрока" else "Комната открыта"
         val images = JSONObject()
         avatars.forEach { (index, avatar) -> images.put(index.toString(), avatar.encoded) }
@@ -628,19 +636,19 @@ internal class LanRoom(private val resolveIpv4: (String) -> InetAddress? = ::par
         scope.cancel()
     }
 
-    private fun findLocalAddress(): InetAddress? {
-        val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-        return interfaces.filter { it.isUp && !it.isLoopback && !it.isVirtual }
-            .sortedBy { !it.name.startsWith("wlan") }
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { it.address.size == 4 && it.isSiteLocalAddress }
-    }
+}
 
+private fun findLocalAddress(): InetAddress? {
+    val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+    return interfaces.filter { it.isUp && !it.isLoopback && !it.isVirtual }
+        .sortedBy { !it.name.startsWith("wlan") }
+        .flatMap { it.inetAddresses.toList() }
+        .firstOrNull { it.address.size == 4 && it.isSiteLocalAddress }
 }
 
 private fun parseIpv4(host: String): InetAddress? {
     val parts = host.split('.').map { it.toIntOrNull() }
     if (parts.size != 4 || parts.any { it == null || it !in 0..255 }) return null
     return InetAddress.getByAddress(parts.map { checkNotNull(it).toByte() }.toByteArray())
-        .takeUnless { it.isAnyLocalAddress || it.isMulticastAddress || it.isLoopbackAddress }
+        .takeUnless { it.isAnyLocalAddress || it.isMulticastAddress }
 }

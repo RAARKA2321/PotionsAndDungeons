@@ -26,11 +26,6 @@ android {
     }
 
     buildTypes {
-        debug {
-            if (providers.gradleProperty("vpnTest").isPresent) {
-                applicationIdSuffix = ".vpntest"
-            }
-        }
         release {
             optimization {
                 enable = true

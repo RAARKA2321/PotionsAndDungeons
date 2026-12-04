@@ -1,15 +1,36 @@
 import asyncio
 import json
+import re
 import unittest
 from contextlib import AsyncExitStack
+from pathlib import Path
 
 from websockets.asyncio.client import connect
 
 from relay import websocket_server
 
 
+def client_protocol():
+    source = (
+        Path(__file__).resolve().parents[1]
+        / "app/src/main/java/com/example/potionsanddungeons/LanRoom.kt"
+    )
+    match = re.search(
+        r"^internal const val PROTOCOL = (\d+)\s*$",
+        source.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    if match is None:
+        raise AssertionError("Could not find the game network protocol in LanRoom.kt")
+    protocol = int(match.group(1))
+    if protocol < 1:
+        raise AssertionError("The game network protocol must be positive")
+    return protocol
+
+
 class RelayTest(unittest.IsolatedAsyncioTestCase):
     async def test_directory_lists_only_public_joinable_rooms_for_this_protocol(self):
+        protocol = client_protocol()
         async with asyncio.timeout(10), AsyncExitStack() as stack:
             server = await stack.enter_async_context(websocket_server("127.0.0.1", 0))
             endpoint = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/relay"
@@ -21,15 +42,15 @@ class RelayTest(unittest.IsolatedAsyncioTestCase):
 
             async def listings():
                 async with connect(endpoint) as client:
-                    await client.send(json.dumps(dict(role="list", protocol=10)))
+                    await client.send(json.dumps(dict(role="list", protocol=protocol)))
                     reply = json.loads(await client.recv())
                     self.assertEqual("rooms", reply["type"])
                     return reply["rooms"]
 
-            host, room = await socket(role="host", protocol=10, title="  Ведущий  ")
+            host, room = await socket(role="host", protocol=protocol, title="  Ведущий  ")
             await socket(role="host")
-            await socket(role="host", protocol=10)
-            await socket(role="host", protocol=9, title="Старая версия")
+            await socket(role="host", protocol=protocol)
+            await socket(role="host", protocol=protocol - 1, title="Старая версия")
             self.assertEqual([dict(code=room["code"], title="Ведущий", players=1, capacity=8)], await listings())
 
             async def update(players, open):

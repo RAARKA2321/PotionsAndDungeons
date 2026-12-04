@@ -29,6 +29,23 @@ def client_protocol():
 
 
 class RelayTest(unittest.IsolatedAsyncioTestCase):
+    async def test_render_health_check_reports_ready(self):
+        async with asyncio.timeout(5), websocket_server("127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            try:
+                writer.write(
+                    b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n"
+                    b"Connection: close\r\n\r\n"
+                )
+                await writer.drain()
+                headers = await reader.readuntil(b"\r\n\r\n")
+                self.assertEqual(b"200", headers.split(b" ", 2)[1])
+                self.assertEqual(b"OK\n", await reader.readexactly(3))
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
     async def test_directory_lists_only_public_joinable_rooms_for_this_protocol(self):
         protocol = client_protocol()
         async with asyncio.timeout(10), AsyncExitStack() as stack:

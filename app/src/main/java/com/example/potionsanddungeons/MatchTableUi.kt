@@ -1,6 +1,7 @@
 package com.example.potionsanddungeons
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,28 +33,30 @@ internal fun MatchTableLayout(
     controls: @Composable () -> Unit
 ) {
     BoxWithConstraints(modifier) {
-        val wide = maxWidth >= 680.dp
-        val sidebarWidth = 220.dp
+        val wide = maxWidth >= 720.dp
+        val sidebarWidth = 232.dp
         val gap = 16.dp
         val tableWidth = if (wide) maxWidth - sidebarWidth - gap else maxWidth
-        val tableSide = minOf(tableWidth, (maxHeight * if (wide) 0.72f else 0.58f).coerceAtLeast(220.dp))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val tableSide = minOf(tableWidth, (maxHeight * if (wide) 0.82f else 0.57f).coerceAtLeast(220.dp))
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             header()
             if (wide) {
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.fillMaxWidth().height(tableSide)) { board() }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    Box(Modifier.weight(1f).height(tableSide)) { board() }
+                    Column(Modifier.width(sidebarWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         controls()
-                    }
-                    Column(
-                        Modifier.width(sidebarWidth).height(tableSide)
-                            .background(AppColors.panelBg, RoundedCornerShape(18.dp))
-                            .padding(12.dp).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Игроки", color = AppColors.textPrimary, fontWeight = FontWeight.SemiBold)
-                        roster(true)
+                        Surface(
+                            color = AppColors.panelBg, shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, AppColors.rim)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Игроки", color = AppColors.accent, fontWeight = FontWeight.SemiBold)
+                                roster(true)
+                            }
+                        }
                     }
                 }
             } else {
@@ -75,11 +78,11 @@ internal fun MatchRoster(
     val entry: @Composable (Int, Player, Dp) -> Unit = { index, player, width ->
         val targeted = choice?.allowed?.invoke(player) == true
         val active = player === current
-        val color by animateColorAsState(if (targeted) AppColors.accent else if (active) AppColors.moveHighlight else Color.Transparent)
+        val color by animateColorAsState(if (targeted) AppColors.accent else if (active) AppColors.moveHighlight else AppColors.rim)
         val shape = RoundedCornerShape(12.dp)
         Column(
             (if (detailed) Modifier.fillMaxWidth() else Modifier.width(width))
-                .background(AppColors.boardBg, shape).border(1.dp, color, shape)
+                .background(if (active) AppColors.raised else AppColors.boardBg, shape).border(1.dp, color, shape)
                 .clickable(enabled = choice == null || targeted) { onPlayerClick(player) }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = if (detailed) Alignment.Start else Alignment.CenterHorizontally,

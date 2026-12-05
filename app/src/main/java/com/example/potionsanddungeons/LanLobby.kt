@@ -172,9 +172,16 @@ internal fun LanLobby(
                 }
             }
         } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = !joining, onClick = { joining = false }, enabled = !room.busy, label = { Text("Создать") })
-                FilterChip(selected = joining, onClick = { joining = true }, enabled = !room.busy, label = { Text("Подключиться") })
+            MenuPanel("Сетевая комната") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = joining, onClick = { joining = true }, enabled = !room.busy,
+                        modifier = Modifier.weight(1f), label = { Text("Войти в комнату") })
+                    FilterChip(selected = !joining, onClick = { joining = false }, enabled = !room.busy,
+                        modifier = Modifier.weight(1f), label = { Text("Создать комнату") })
+                }
+                Text(if (joining) "Введи код или выбери открытую комнату ниже."
+                    else "Ты будешь ведущим и сможешь настроить правила.",
+                    color = AppColors.textMuted, fontSize = AppFonts.hint)
             }
             MenuPanel("Подключение") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

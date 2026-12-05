@@ -45,20 +45,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 object AppColors {
-    val screenBg = Color(0xFF101B26)
-    val boardBg = Color(0xFF152735)
-    val cellBg = Color(0xFF223A49)
+    val screenBg = Color(0xFF15121C)
+    val boardBg = Color(0xFF211D2A)
+    val cellBg = Color(0xFF2F293D)
     val cellHighlight = Color(0xFFF2B84B)
     val moveHighlight = Color(0xFF76D6B0)
     val bossAttackZone = Color(0xFF743D46)
-    val panelBg = Color(0xFF1C3040)
-    val textPrimary = Color(0xFFF0F4F3)
-    val textMuted = Color(0xFFA8BECA)
-    val accent = Color(0xFFF2B84B)
+    val panelBg = Color(0xFF252030)
+    val textPrimary = Color(0xFFF7EFE5)
+    val textMuted = Color(0xFFC4B7CD)
+    val accent = Color(0xFFFFCC82)
+    val rim = Color(0xFF5A4A63)
+    val raised = Color(0xFF332940)
     val potionBase = Color(0xFFD9A94E)
     val potionDlc = Color(0xFF8E5BD9)
     val wallNumber = Color(0xFFB7A9D9)
-    val darkTextOnAccent = Color(0xFF1B1B2B)
+    val darkTextOnAccent = Color(0xFF281926)
     val effectTemporary = Color(0xFF5CA8E8)
     val effectOther = Color(0xFFB36FD9)
 }
@@ -141,11 +143,18 @@ internal fun GameApp(session: GameSession, windowInsets: Modifier = Modifier) {
             onSurface = AppColors.textPrimary,
             surfaceVariant = AppColors.cellBg,
             onSurfaceVariant = AppColors.textMuted,
-            outline = AppColors.textMuted
+            outline = AppColors.rim,
+            outlineVariant = AppColors.rim,
+            secondary = AppColors.moveHighlight,
+            onSecondary = AppColors.darkTextOnAccent,
+            secondaryContainer = AppColors.raised,
+            onSecondaryContainer = AppColors.textPrimary,
+            tertiary = AppColors.wallNumber,
+            onTertiary = AppColors.darkTextOnAccent
         )
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = AppColors.screenBg) {
-            Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(AppColors.screenBg, Color(0xFF19333D), AppColors.screenBg)) ).then(windowInsets)) {
+            Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(AppColors.screenBg, Color(0xFF21192B), AppColors.screenBg)) ).then(windowInsets)) {
                 CompositionLocalProvider(LocalUpdates provides updates) { RootScreen(session) }
             }
         }
@@ -970,10 +979,10 @@ private fun TurnGuide(engine: GameEngine, lan: LanRoom?, rolling: Boolean, previ
         seat != null && seat === current -> "Твой ход"
         else -> current?.name?.let { "Ходит $it" }.orEmpty()
     }
-    val steps = if (!engine.gameOver && lan?.connected != false && lan?.paused != true &&
+    val showSteps = !engine.gameOver && lan?.connected != false && lan?.paused != true &&
         !rolling && !engine.awaitingBossMove && !engine.hasPendingAction && engine.pendingSteps > 0 &&
         (lan == null || seat === current)
-    ) " · шагов: ${engine.pendingSteps}" else ""
+
     val instruction = when {
         engine.gameOver -> engine.statusText
         lan?.connected == false || lan?.paused == true -> lan.status
@@ -1000,21 +1009,38 @@ private fun TurnGuide(engine: GameEngine, lan: LanRoom?, rolling: Boolean, previ
         engine.duelExit != null -> "Ключи: ${3 - engine.duelKeys.size}/3"
         else -> null
     }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(heading + steps, color = AppColors.accent, fontSize = AppFonts.sectionLabel,
-            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(instruction.orEmpty(), color = AppColors.textPrimary, fontSize = AppFonts.hint,
-            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (engine.bossUpgradesEnabled) {
-            val next = engine.nextBossUpgrade
-            val round = engine.nextBossUpgradeRound
-            val upgrade = when {
-                engine.gameOver -> ""
-                next == null || round == null -> "Босс получил оба усиления"
-                else -> "${next.label} · осталось ходов босса: ${round - engine.completedBossRounds}"
+    val shape = RoundedCornerShape(14.dp)
+    val marker = when {
+        lan?.connected == false || lan?.paused == true -> AppColors.textMuted
+        engine.awaitingBossMove -> Color(0xFFFFA6A0)
+        else -> AppColors.accent
+    }
+    Surface(modifier = modifier, color = AppColors.panelBg, shape = shape,
+        border = androidx.compose.foundation.BorderStroke(1.dp, marker.copy(alpha = 0.35f))) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(7.dp).background(marker, CircleShape))
+                Text(heading, modifier = Modifier.weight(1f), color = marker, fontSize = AppFonts.sectionLabel,
+                    fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (showSteps) {
+                    Text("${engine.pendingSteps} шаг.", color = AppColors.textPrimary,
+                        fontSize = AppFonts.legend, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.background(AppColors.raised, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp))
+                }
             }
-            Text(upgrade, color = AppColors.textMuted, fontSize = AppFonts.legend,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!instruction.isNullOrBlank()) {
+                Text(instruction, color = AppColors.textPrimary, fontSize = AppFonts.hint)
+            }
+            if (engine.bossUpgradesEnabled && !engine.gameOver) {
+                val next = engine.nextBossUpgrade
+                val round = engine.nextBossUpgradeRound
+                val upgrade = if (next == null || round == null) "Босс получил оба усиления"
+                    else "${next.label} · осталось ходов босса: ${round - engine.completedBossRounds}"
+                Text(upgrade, color = AppColors.textMuted, fontSize = AppFonts.legend)
+            }
         }
     }
 }
@@ -1164,7 +1190,7 @@ internal fun BoardView(
             modifier = Modifier
                 .size(boardSize)
                 .shadow(14.dp, frame)
-                .background(Brush.radialGradient(listOf(Color(0xFF304653), Color(0xFF101C27))), frame)
+                .background(Brush.radialGradient(listOf(AppColors.raised, AppColors.screenBg)), frame)
                 .border(1.dp, AppColors.wallNumber.copy(alpha = 0.22f), frame)
                 .padding(inset)
         ) {
@@ -1198,7 +1224,7 @@ internal fun BoardView(
                             dangerous -> AppColors.bossAttackZone
                             selectable -> Color(0xFF30584F)
                             (r + c) % 2 == 0 -> AppColors.cellBg
-                            else -> Color(0xFF263544)
+                            else -> AppColors.boardBg
                         },
                         tween(240)
                     )

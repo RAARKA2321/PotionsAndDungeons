@@ -161,9 +161,9 @@ internal fun MatchPlayerSheet(player: Player, onDismiss: () -> Unit, onOpenHand:
             Text(player.name, fontSize = AppFonts.title, fontWeight = FontWeight.Bold)
             PlayerEffectSummary(player, showEmpty = true)
             if (onOpenHand != null) {
-                OutlinedButton(onClick = onOpenHand) { Text("Карты в руке (${player.activeCards.size})") }
+                PotionOutlinedButton(onClick = onOpenHand) { Text("Карты в руке (${player.activeCards.size})") }
             }
-            TextButton(onClick = onDismiss) { Text("Закрыть") }
+            PotionTextButton(onClick = onDismiss) { Text("Закрыть") }
         }
     }
 }

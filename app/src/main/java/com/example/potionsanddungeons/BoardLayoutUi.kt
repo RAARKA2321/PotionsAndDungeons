@@ -75,9 +75,9 @@ internal fun BoardLayoutsScreen(
     MenuPage("Мои поля", back, footer = {
         val hasSpace = layouts.size < BoardLayout.MAX_LAYOUTS
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { editing = -1 }, enabled = !busy && hasSpace,
+            PotionButton(onClick = { editing = -1 }, enabled = !busy && hasSpace,
                 modifier = Modifier.weight(1f)) { Text("Создать поле") }
-            OutlinedButton(onClick = { chooseBoardFile(files.pick) }, enabled = !busy && hasSpace,
+            PotionOutlinedButton(onClick = { chooseBoardFile(files.pick) }, enabled = !busy && hasSpace,
                 modifier = Modifier.weight(1f)) { Text("Импорт") }
         }
     }) {
@@ -91,7 +91,7 @@ internal fun BoardLayoutsScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     MenuLink(layout.name, onClick = { if (!busy) editing = i }, modifier = Modifier.weight(1f),
                         detail = "${layout.size}×${layout.size} · Клеток: ${layout.tiles.size}")
-                    TextButton(enabled = !busy, onClick = { chooseBoardFile { files.save(layout) } }) {
+                    PotionTextButton(enabled = !busy, onClick = { chooseBoardFile { files.save(layout) } }) {
                         Text("Экспорт")
                     }
                 }
@@ -215,11 +215,11 @@ private fun BoardLayoutEditor(
     BackHandler(onBack = onBack)
     MenuPage("Мастерская полей", onBack, footer = {
         if (problem != null) Text(problem, color = AppColors.accent, fontSize = AppFonts.legend)
-        OutlinedButton(onClick = ::startPractice, enabled = geometryProblem == null,
+        PotionOutlinedButton(onClick = ::startPractice, enabled = geometryProblem == null,
             modifier = Modifier.fillMaxWidth()) { Text("Проверить в игре") }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onDelete != null) TextButton(onClick = onDelete) { Text("Удалить") }
-            Button(enabled = name.isNotBlank() && problem == null, modifier = Modifier.weight(1f), onClick = {
+            if (onDelete != null) PotionTextButton(onClick = onDelete) { Text("Удалить") }
+            PotionButton(enabled = name.isNotBlank() && problem == null, modifier = Modifier.weight(1f), onClick = {
                 onSave(makeLayout(name.trim()))
             }) { Text("Сохранить поле") }
         }
@@ -243,7 +243,7 @@ private fun BoardLayoutEditor(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(enabled = tiles.isNotEmpty(), onClick = {
+                    PotionTextButton(enabled = tiles.isNotEmpty(), onClick = {
                         tiles = emptySet()
                         starts = emptyMap()
                         bossStarts = emptyList()
@@ -251,7 +251,7 @@ private fun BoardLayoutEditor(
                         doors = emptySet()
                         tool = MapTool.TILE
                     }) { Text("Очистить") }
-                    TextButton(enabled = tiles.size < grid.size, onClick = { tiles = grid.toSet() }) { Text("Заполнить") }
+                    PotionTextButton(enabled = tiles.size < grid.size, onClick = { tiles = grid.toSet() }) { Text("Заполнить") }
                 }
                 Text("Пустые стартовые позиции и зелья игра расставит сама.",
                     color = AppColors.textMuted, fontSize = AppFonts.legend)

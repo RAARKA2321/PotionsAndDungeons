@@ -48,9 +48,8 @@ internal fun MenuPage(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(
-                    onClick = onBack, modifier = Modifier.heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp)
+                PotionOutlinedButton(
+                    onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("‹  Назад") }
                 Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = FontFamily.Serif,
                     fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
@@ -90,10 +89,10 @@ internal fun MenuPanel(
 
 @Composable
 internal fun MenuLink(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, detail: String? = null) {
-    val shape = RoundedCornerShape(10.dp)
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
-        .background(AppColors.boardBg).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 8.dp),
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(PotionTagShape)
+        .background(AppColors.raised).potionEyelet(AppColors.accent, AppColors.screenBg)
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(start = 26.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, fontWeight = FontWeight.Medium, color = AppColors.textPrimary)
@@ -120,19 +119,19 @@ internal fun HomeMenu(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                OutlinedButton(onClick = onAppearance, modifier = Modifier.heightIn(min = 48.dp)) {
+                PotionOutlinedButton(onClick = onAppearance, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(if (updates?.hasUpdate == true) "Настройки · есть обновление" else "Настройки")
                 }
             }
             val play: @Composable (Modifier) -> Unit = { modifier ->
                 MenuPanel("Играть", modifier) {
                     if (onResume != null) {
-                        Button(onClick = onResume, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        PotionButton(onClick = onResume, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                             Text("Продолжить партию", fontWeight = FontWeight.Bold)
                         }
                         MenuLink("Новая игра", onNewGame, detail = "Локальная партия")
                     } else {
-                        Button(onClick = onNewGame, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        PotionButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                             Text("Новая игра", fontWeight = FontWeight.Bold)
                         }
                     }
@@ -169,12 +168,12 @@ internal fun HomeMenu(
             }
             HorizontalDivider(color = AppColors.rim)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(modifier = Modifier.weight(1f), onClick = {
+                PotionTextButton(modifier = Modifier.weight(1f), onClick = {
                     reportError = runCatching {
                         browser.openUri(bugReportUrl(version, updates?.platform?.target))
                     }.isFailure
                 }) { Text("Сообщить об ошибке") }
-                TextButton(onClick = onVersion) {
+                PotionTextButton(onClick = onVersion) {
                     Text("Версия $version", color = AppColors.textMuted, fontSize = AppFonts.legend)
                 }
             }

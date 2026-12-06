@@ -45,7 +45,7 @@ internal fun DeckEditorScreen(
     MenuPage("Колода партии", onBack, scroll = false, footer = {
         BoardRulesSummary(draft, dlc, choices = choices, duel = duel)
         if (problem != null) Text(problem, color = AppColors.accent, fontSize = AppFonts.hint)
-        Button(onClick = { onApply(draft) }, enabled = problem == null, modifier = Modifier.fillMaxWidth()) {
+        PotionButton(onClick = { onApply(draft) }, enabled = problem == null, modifier = Modifier.fillMaxWidth()) {
             Text("Применить колоду")
         }
     }) {
@@ -84,7 +84,7 @@ internal fun DeckEditorScreen(
             }
         }
         if (board.deckRecipe != null || recipe.stockOverrides.isNotEmpty() || recipe.customCopies.isNotEmpty()) {
-            TextButton(onClick = { onApply(board.copy(customCards = emptyList(), deckRecipe = null)) }) {
+            PotionTextButton(onClick = { onApply(board.copy(customCards = emptyList(), deckRecipe = null)) }) {
                 Text("Вернуть стандартную колоду")
             }
         }

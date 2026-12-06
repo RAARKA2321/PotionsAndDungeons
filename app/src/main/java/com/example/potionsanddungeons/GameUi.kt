@@ -470,7 +470,7 @@ internal fun SetupScreen(
             })
         }
         if (deckProblem != null) Text(deckProblem, color = AppColors.accent, fontSize = AppFonts.hint)
-        Button(onClick = {
+        PotionButton(onClick = {
             if (!starting) {
                 setupPage = 2
             } else {
@@ -524,7 +524,7 @@ internal fun SetupScreen(
                 BoardOptionsEditor(boardOptions, customCards, layouts) { boardOptions = it }
                 HorizontalDivider(color = AppColors.boardBg)
                 CustomRuleSwitch("Дополнительные зелья (DLC)", dlcEnabled, onDlcToggle)
-                OutlinedButton(onClick = { showDeckEditor = true }, modifier = Modifier.fillMaxWidth()) {
+                PotionOutlinedButton(onClick = { showDeckEditor = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (boardOptions.deckRecipe == null) "Настроить колоду" else "Изменить колоду")
                 }
             }
@@ -718,16 +718,16 @@ internal fun GameScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TurnGuide(engine, lan, diceVisible, stepPreview, Modifier.weight(1f))
                 if (playtest) {
-                    OutlinedButton(onClick = onOpenSettings) { Text("В редактор") }
+                    PotionOutlinedButton(onClick = onOpenSettings) { Text("В редактор") }
                 } else {
-                    OutlinedButton(onClick = { showGameMenu = true }, enabled = !diceVisible) { Text("Меню") }
+                    PotionOutlinedButton(onClick = { showGameMenu = true }, enabled = !diceVisible) { Text("Меню") }
                 }
             }
             if (cardSandbox) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(enabled = !diceVisible && attackPreview == null && engine.canTestCard,
+                    PotionButton(enabled = !diceVisible && attackPreview == null && engine.canTestCard,
                         onClick = { showSandboxCards = true }) { Text("Выдать карту") }
-                    OutlinedButton(onClick = onRestart) { Text("Сбросить полигон") }
+                    PotionOutlinedButton(onClick = onRestart) { Text("Сбросить полигон") }
                 }
             }
         },
@@ -759,7 +759,7 @@ internal fun GameScreen(
         controls = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (lan != null && !lan.hosting && !lan.connected) {
-                    OutlinedButton(onClick = lan::reconnect, enabled = !lan.busy) { Text("Переподключиться") }
+                    PotionOutlinedButton(onClick = lan::reconnect, enabled = !lan.busy) { Text("Переподключиться") }
                 }
                 val preview = attackPreview
                 when {
@@ -772,25 +772,25 @@ internal fun GameScreen(
                             color = AppColors.textMuted, fontSize = AppFonts.hint
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = localInput && engine.canPlayActiveCard(player, card), onClick = {
+                            PotionButton(enabled = localInput && engine.canPlayActiveCard(player, card), onClick = {
                                 attackPreview = null
                                 perform(MatchAction.CARD, engine.players.indexOf(player), card.ordinal)
                             }) { Text("Сыграть карту") }
-                            OutlinedButton(onClick = { attackPreview = null }) { Text("Отмена") }
+                            PotionOutlinedButton(onClick = { attackPreview = null }) { Text("Отмена") }
                         }
                     }
-                    tutorialFinished -> Button(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                    tutorialFinished -> PotionButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
                         Text("Завершить обучение")
                     }
                     engine.gameOver -> {
-                        Button(onClick = { showRecap = true }, modifier = Modifier.fillMaxWidth()) {
+                        PotionButton(onClick = { showRecap = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("Разбор партии")
                         }
-                        OutlinedButton(onClick = onRestart, modifier = Modifier.fillMaxWidth()) {
+                        PotionOutlinedButton(onClick = onRestart, modifier = Modifier.fillMaxWidth()) {
                             Text(if (lan == null) "Новая игра" else "Покинуть комнату")
                         }
                         if (lan?.hosting == true) {
-                            Button(onClick = lan::rematch, enabled = lan.canRematch, modifier = Modifier.fillMaxWidth()) {
+                            PotionButton(onClick = lan::rematch, enabled = lan.canRematch, modifier = Modifier.fillMaxWidth()) {
                                 Text("Играть снова")
                             }
                         }
@@ -810,17 +810,17 @@ internal fun GameScreen(
                             }
                         }
                         if (localInput && !diceVisible && engine.canReroll && !botTurn) {
-                            OutlinedButton(onClick = { rollWithAnimation(reroll = true) }, modifier = Modifier.fillMaxWidth()) {
+                            PotionOutlinedButton(onClick = { rollWithAnimation(reroll = true) }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Перебросить кубик")
                             }
                         }
                         if (localInput && !diceVisible && engine.awaitingRollDecision) {
-                            TextButton(onClick = { perform(MatchAction.ACCEPT, 0, 0) }, modifier = Modifier.fillMaxWidth()) {
+                            PotionTextButton(onClick = { perform(MatchAction.ACCEPT, 0, 0) }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Оставить бросок (" + engine.lastDiceRoll + ")")
                             }
                         }
                         if (handOwner != null && !diceVisible && !engine.hasPendingAction) {
-                            OutlinedButton(onClick = { showInventoryFor = handOwner }) {
+                            PotionOutlinedButton(onClick = { showInventoryFor = handOwner }) {
                                 Text("Рука · " + handOwner.activeCards.size)
                             }
                         }
@@ -863,7 +863,7 @@ internal fun GameScreen(
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 engine.log.takeLast(50).forEach { Text(it, modifier = Modifier.padding(vertical = 4.dp)) }
             } },
-            confirmButton = { TextButton(onClick = { showLog = false }) { Text("Закрыть") } }
+            confirmButton = { PotionTextButton(onClick = { showLog = false }) { Text("Закрыть") } }
         )
     }
     if (showGameMenu) {
@@ -871,15 +871,15 @@ internal fun GameScreen(
             onDismissRequest = { showGameMenu = false },
             title = { Text("Пауза") },
             text = { Column {
-                TextButton(onClick = { showGameMenu = false; showRules = true }) { Text("Как играть") }
-                TextButton(onClick = { showGameMenu = false; showCardCatalog = true }) { Text("Справочник зелий") }
-                TextButton(onClick = { showGameMenu = false; showLog = true }) { Text("Журнал партии") }
-                TextButton(onClick = { showGameMenu = false; onOpenSettings() }) { Text("Главное меню") }
+                PotionTextButton(onClick = { showGameMenu = false; showRules = true }) { Text("Как играть") }
+                PotionTextButton(onClick = { showGameMenu = false; showCardCatalog = true }) { Text("Справочник зелий") }
+                PotionTextButton(onClick = { showGameMenu = false; showLog = true }) { Text("Журнал партии") }
+                PotionTextButton(onClick = { showGameMenu = false; onOpenSettings() }) { Text("Главное меню") }
                 if (lan == null) {
-                    TextButton(onClick = { showGameMenu = false; confirmRestart = true }) { Text("Начать заново") }
+                    PotionTextButton(onClick = { showGameMenu = false; confirmRestart = true }) { Text("Начать заново") }
                 }
             } },
-            confirmButton = { TextButton(onClick = { showGameMenu = false }) { Text("Продолжить партию") } }
+            confirmButton = { PotionTextButton(onClick = { showGameMenu = false }) { Text("Продолжить партию") } }
         )
     }
     if (confirmRestart) {
@@ -887,8 +887,8 @@ internal fun GameScreen(
             onDismissRequest = { confirmRestart = false },
             title = { Text("Начать новую игру?") },
             text = { Text("Текущая партия завершится.") },
-            dismissButton = { TextButton(onClick = { confirmRestart = false }) { Text("Продолжить партию") } },
-            confirmButton = { TextButton(onClick = onRestart) { Text("Начать заново") } }
+            dismissButton = { PotionTextButton(onClick = { confirmRestart = false }) { Text("Продолжить партию") } },
+            confirmButton = { PotionTextButton(onClick = onRestart) { Text("Начать заново") } }
         )
     }
     (engine.pendingChoice as? PendingChoice.ChooseEffect)?.takeIf { localInput && !botTurn }?.let { choice ->
@@ -954,12 +954,12 @@ private fun TradeDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = partner != null && offered != null && requested != null, onClick = {
+            PotionTextButton(enabled = partner != null && offered != null && requested != null, onClick = {
                 if (offeredToPartner) onTrade(checkNotNull(partner), checkNotNull(offered), checkNotNull(requested))
                 else offeredToPartner = true
             }) { Text(if (offeredToPartner) "Принять" else "Предложить") }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text(if (offeredToPartner) "Отказаться" else "Пропустить") } }
+        dismissButton = { PotionTextButton(onClick = onCancel) { Text(if (offeredToPartner) "Отказаться" else "Пропустить") } }
     )
 }
 
@@ -1067,7 +1067,7 @@ private fun RulesScreen(onBack: () -> Unit) {
 @Composable
 private fun RulesDialog(onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Как играть") },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Понятно") } },
+        confirmButton = { PotionTextButton(onClick = onDismiss) { Text("Понятно") } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ruleSections.forEach { (title, description) ->
@@ -1089,9 +1089,9 @@ private fun DiceButton(engine: GameEngine, isRolling: Boolean, onRoll: () -> Uni
             !isRolling && !isKnightMove && !engine.awaitingBossMove && !engine.hasPendingAction
 
     Column {
-        Button(
+        PotionButton(
             onClick = {
-                if (!canRoll) return@Button
+                if (!canRoll) return@PotionButton
                 onRoll()
             },
             enabled = canRoll,
@@ -1451,7 +1451,7 @@ fun InventoryDialog(
     var selectedRestriction by remember(player) { mutableStateOf<CardId?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть", fontSize = AppFonts.buttonText) } },
+        confirmButton = { PotionTextButton(onClick = onDismiss) { Text("Закрыть", fontSize = AppFonts.buttonText) } },
         title = { Text("Инвентарь ${player.name}", fontSize = AppFonts.dialogTitle) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -1464,7 +1464,7 @@ fun InventoryDialog(
                         Text(if (movement) "После карты можно ходить" else "Карта завершает ход",
                             color = AppColors.accent, fontSize = AppFonts.legend)
                         Text(CARD_DESCRIPTIONS.getValue(card), fontSize = AppFonts.hint, color = AppColors.textMuted)
-                        TextButton(onClick = {
+                        PotionTextButton(onClick = {
                             if (restriction != null) {
                                 selectedRestriction = if (selectedRestriction == card) null else card
                             } else if (movement) {
@@ -1538,7 +1538,7 @@ fun EffectChoiceDialog(choice: PendingChoice.ChooseEffect, onEffectSelected: (Ac
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 choice.from.effects.forEach { effect ->
-                    TextButton(onClick = { onEffectSelected(effect) }) {
+                    PotionTextButton(onClick = { onEffectSelected(effect) }) {
                         Text(effect.id.displayName(), fontSize = AppFonts.dialogBody)
                     }
                 }
@@ -1572,7 +1572,7 @@ private fun CardRevealDialog(event: CardRevealEvent, onChoice: (Boolean) -> Unit
             }
         },
         confirmButton = {
-            TextButton(onClick = { onChoice(false) }) {
+            PotionTextButton(onClick = { onChoice(false) }) {
                 Text(when (reward) {
                     CardId.SHIELD -> "Получить щит"
                     CardId.SPEED -> "Получить скорость"
@@ -1581,7 +1581,7 @@ private fun CardRevealDialog(event: CardRevealEvent, onChoice: (Boolean) -> Unit
             }
         },
         dismissButton = {
-            if (event.canCleanse) TextButton(onClick = { onChoice(true) }) { Text("Снять эффект") }
+            if (event.canCleanse) PotionTextButton(onClick = { onChoice(true) }) { Text("Снять эффект") }
         }
     )
 }

@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -180,7 +179,7 @@ private fun IngredientShelf(
                                 Text(ingredient, fontWeight = FontWeight.Bold)
                                 Text(effect.displayName(), color = AppColors.textMuted, fontSize = AppFonts.legend)
                             }
-                            Button(onClick = { onAdd(effect) }, enabled = canAdd,
+                            PotionButton(onClick = { onAdd(effect) }, enabled = canAdd,
                                 modifier = Modifier.semantics { contentDescription = "Добавить $ingredient в котёл" }) {
                                 Text("+", fontSize = 20.sp)
                             }

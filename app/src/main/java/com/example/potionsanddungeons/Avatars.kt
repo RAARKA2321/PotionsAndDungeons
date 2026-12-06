@@ -110,8 +110,8 @@ internal fun LanAvatarPicker(saved: String?, avatar: LanAvatar?, enabled: Boolea
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (avatar != null) LanAvatarImage(avatar, Modifier.size(36.dp))
-        TextButton(onClick = pick, enabled = enabled) { Text(if (saved == null) "Выбрать аватарку" else "Сменить фото") }
-        if (saved != null) TextButton(onClick = { onChanged(null); error = false }, enabled = enabled) { Text("Убрать") }
+        PotionTextButton(onClick = pick, enabled = enabled) { Text(if (saved == null) "Выбрать аватарку" else "Сменить фото") }
+        if (saved != null) PotionTextButton(onClick = { onChanged(null); error = false }, enabled = enabled) { Text("Убрать") }
     }
     Text("Аватарку увидят участники комнаты.", color = AppColors.textMuted)
     if (saved != null && avatar == null) Text("Дождись предпросмотра или убери фото.")
@@ -172,7 +172,7 @@ private fun AvatarCropDialog(
                         }
                     )
                     Text("Перетащи фото или измени масштаб")
-                    Slider(
+                    PotionSlider(
                         value = zoom,
                         onValueChange = { updateCrop(AvatarCrop(initial.uri, it, x, y).constrained(image)) },
                         valueRange = 1f..6f
@@ -181,12 +181,12 @@ private fun AvatarCropDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            PotionTextButton(
                 enabled = bitmap != null,
                 onClick = { bitmap?.let { onSave(AvatarCrop(initial.uri, zoom, x, y).constrained(it)) } }
             ) { Text("Сохранить") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { PotionTextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 @Composable
@@ -199,6 +199,7 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
     val pickPhoto = rememberAvatarPicker { path -> pendingCrop = AvatarCrop(path).encode() }
     val retainPhoto = rememberAvatarPermission()
     val updates = LocalUpdates.current
+    val personalFont = LocalPersonalFont.current
     pendingCrop?.let { saved ->
         AvatarCropDialog(AvatarCrop.decode(saved), onDismiss = { pendingCrop = null }) { crop ->
             runCatching {
@@ -210,11 +211,12 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
         }
     }
     MenuPage("Настройки", onDismiss, scroll = false, footer = {
-        Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Готово") }
+        PotionButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Готово") }
     }) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = section == 0, onClick = { section = 0 }, label = { Text("Аватарки") })
             FilterChip(selected = section == 1, onClick = { section = 1 }, label = { Text("Кубики") })
+            if (personalFont != null) FilterChip(selected = section == 3, onClick = { section = 3 }, label = { Text("Шрифт") })
             if (updates != null) {
                 FilterChip(selected = section == 2, onClick = { section = 2 },
                     label = { Text(if (updates.hasUpdate) "Обновления · есть новое" else "Обновления") })
@@ -237,18 +239,20 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
                                 val saved = LocalAvatars.current[avatarKey]
                                 Column(Modifier.weight(1f)) {
                                     Text(if (isBoss) "Босс" else "Игрок ${index + 1}", fontWeight = FontWeight.Bold)
-                                    TextButton(onClick = { selected = avatarKey; pickPhoto() }) {
+                                    PotionTextButton(onClick = { selected = avatarKey; pickPhoto() }) {
                                         Text(if (saved == null) "Выбрать фото" else "Сменить фото")
                                     }
                                     if (saved != null) {
-                                        TextButton(onClick = { selected = avatarKey; pendingCrop = saved }) { Text("Настроить кадр") }
-                                        TextButton(onClick = { onChanged(avatarKey, null) }) { Text("Сбросить") }
+                                        PotionTextButton(onClick = { selected = avatarKey; pendingCrop = saved }) { Text("Настроить кадр") }
+                                        PotionTextButton(onClick = { onChanged(avatarKey, null) }) { Text("Сбросить") }
                                     }
                                 }
                             }
                         }
                     }
                     error?.let { Text(it, color = AppColors.accent) }
+                } else if (section == 3 && personalFont != null) {
+                    PersonalFontSettings(personalFont)
                 } else if (section == 2 && updates != null) {
                     UpdateSettings(updates)
                 } else {

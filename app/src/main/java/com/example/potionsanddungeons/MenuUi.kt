@@ -1,10 +1,12 @@
 package com.example.potionsanddungeons
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -16,16 +18,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val panelShape = RoundedCornerShape(18.dp)
-private val panelRim = Color(0xFF375060)
+private val panelShape = RoundedCornerShape(16.dp)
 
 @Composable
 internal fun MenuPage(
@@ -36,19 +42,28 @@ internal fun MenuPage(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.widthIn(max = 820.dp).fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Назад") }
-                Text(title, fontFamily = FontFamily.Serif, fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PotionOutlinedButton(
+                    onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("‹  Назад") }
+                Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = LocalPersonalFont.current?.family ?: FontFamily.Serif,
+                    fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
             }
+            HorizontalDivider(color = AppColors.rim)
             Column(
                 Modifier.weight(1f).fillMaxWidth().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content
             )
-            footer?.invoke()
+            footer?.let {
+                HorizontalDivider(color = AppColors.rim)
+                it()
+            }
         }
     }
 }
@@ -58,24 +73,32 @@ internal fun MenuPanel(
     title: String? = null, modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier.fillMaxWidth().background(AppColors.panelBg, panelShape).border(1.dp, panelRim, panelShape).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title != null) Text(title, color = AppColors.textPrimary, fontWeight = FontWeight.Bold)
-        content()
+    Surface(
+        modifier.fillMaxWidth(), color = AppColors.panelBg, shape = panelShape,
+        border = BorderStroke(1.dp, AppColors.rim)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (title != null) {
+                Text(title, Modifier.semantics { heading() }, color = AppColors.accent, fontFamily = LocalPersonalFont.current?.family,
+                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            }
+            content()
+        }
     }
 }
 
 @Composable
 internal fun MenuLink(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, detail: String? = null) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).clickable(onClick = onClick)
-        .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(PotionTagShape)
+        .background(AppColors.raised).potionEyelet(AppColors.accent, AppColors.screenBg)
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(start = 26.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(label, fontWeight = FontWeight.Medium, color = AppColors.textPrimary)
+            Text(label, fontWeight = FontWeight.Medium, color = AppColors.textPrimary, fontFamily = LocalPersonalFont.current?.family)
             if (detail != null) Text(detail, fontSize = AppFonts.legend, color = AppColors.textMuted)
         }
-        Text("›", color = AppColors.accent, fontSize = 20.sp)
+        Text("›", color = AppColors.accent, fontSize = 22.sp)
     }
 }
 
@@ -88,62 +111,69 @@ internal fun HomeMenu(
     val browser = LocalUriHandler.current
     val updates = LocalUpdates.current
     var reportError by remember { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 18.dp), contentAlignment = Alignment.TopCenter) {
-        val wide = maxWidth >= 760.dp
-        Column(Modifier.widthIn(max = 1000.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(vertical = if (wide) 32.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onAppearance, modifier = Modifier.align(Alignment.End)) {
-                Text(if (updates?.hasUpdate == true) "Настройки · есть обновление" else "Настройки")
-            }
-            HomeHero(wide)
-            val panelHeight = if (wide) Modifier.fillMaxHeight() else Modifier
-            val play: @Composable () -> Unit = {
-                MenuPanel("Играть", panelHeight) {
-                    if (onResume != null) {
-                        Button(onClick = onResume, modifier = Modifier.fillMaxWidth()) { Text("Продолжить партию") }
-                    }
-                    if (onResume == null) {
-                        Button(onClick = onNewGame, modifier = Modifier.fillMaxWidth()) { Text("Новая игра") }
-                    } else {
-                        OutlinedButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth()) { Text("Новая игра") }
-                    }
-                    OutlinedButton(onClick = onNetwork, modifier = Modifier.fillMaxWidth()) { Text("Сетевая игра") }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.TopCenter) {
+        val wide = maxWidth >= 720.dp
+        Column(
+            Modifier.widthIn(max = 1040.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(vertical = if (wide) 24.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                PotionOutlinedButton(onClick = onAppearance, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (updates?.hasUpdate == true) "Настройки · есть обновление" else "Настройки")
                 }
             }
-            val workshop: @Composable () -> Unit = {
-                MenuPanel("Мастерская", panelHeight) {
+            val play: @Composable (Modifier) -> Unit = { modifier ->
+                MenuPanel("Играть", modifier) {
+                    if (onResume != null) {
+                        PotionButton(onClick = onResume, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Text("Продолжить партию", fontWeight = FontWeight.Bold)
+                        }
+                        MenuLink("Новая игра", onNewGame, detail = "Локальная партия")
+                    } else {
+                        PotionButton(onClick = onNewGame, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                            Text("Новая игра", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    MenuLink("Сетевая игра", onNetwork, detail = "Создать комнату или присоединиться")
+                }
+            }
+            val workshop: @Composable (Modifier) -> Unit = { modifier ->
+                MenuPanel("Мастерская", modifier) {
                     MenuLink("Мои поля", onLayouts)
                     MenuLink("Мои зелья", onCards)
                 }
             }
-            val guide: @Composable () -> Unit = {
-                MenuPanel("Справочник", panelHeight) {
-                    MenuLink("Зелья", onCatalog)
+            val guide: @Composable (Modifier) -> Unit = { modifier ->
+                MenuPanel("Справочник", modifier) {
                     MenuLink("Обучение", onTutorial)
                     MenuLink("Как играть", onRules)
+                    MenuLink("Зелья", onCatalog)
                 }
             }
             if (wide) {
-                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.weight(1f)) { play() }
-                    Box(Modifier.weight(1f)) { workshop() }
-                    Box(Modifier.weight(1f)) { guide() }
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    HomeHero(Modifier.weight(1.35f).fillMaxHeight(), wide = true)
+                    Box(Modifier.weight(1f).fillMaxHeight()) { play(Modifier.fillMaxHeight()) }
+                }
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) { workshop(Modifier.fillMaxHeight()) }
+                    Box(Modifier.weight(1f).fillMaxHeight()) { guide(Modifier.fillMaxHeight()) }
                 }
             } else {
-                play()
-                workshop()
-                guide()
+                HomeHero(Modifier.fillMaxWidth(), wide = false)
+                play(Modifier)
+                workshop(Modifier)
+                guide(Modifier)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
+            HorizontalDivider(color = AppColors.rim)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PotionTextButton(modifier = Modifier.weight(1f), onClick = {
                     reportError = runCatching {
                         browser.openUri(bugReportUrl(version, updates?.platform?.target))
                     }.isFailure
-                }) {
-                    Text("Сообщить об ошибке")
-                }
-                TextButton(onClick = onVersion) {
+                }) { Text("Сообщить об ошибке") }
+                PotionTextButton(onClick = onVersion) {
                     Text("Версия $version", color = AppColors.textMuted, fontSize = AppFonts.legend)
                 }
             }
@@ -156,32 +186,46 @@ internal fun HomeMenu(
 }
 
 @Composable
-private fun HomeHero(wide: Boolean) {
-    val shape = RoundedCornerShape(24.dp)
-    Box(Modifier.fillMaxWidth().height(if (wide) 250.dp else 208.dp).clip(shape)
-        .background(Brush.horizontalGradient(listOf(Color(0xFF1B3445), Color(0xFF233843), Color(0xFF122331))))
-        .border(1.dp, panelRim, shape)) {
-        Box(Modifier.align(Alignment.CenterEnd).offset(x = if (wide) (-24).dp else 24.dp)) {
-            Box(Modifier.size(if (wide) 320.dp else 200.dp)
-                .background(Brush.radialGradient(listOf(Color(0x665FCEAF), Color.Transparent))))
-            Box(Modifier.align(Alignment.Center).size(if (wide) 130.dp else 72.dp)) {
-                PotionIcon(DeckSource.BASE, 0, Modifier.fillMaxSize())
+private fun HomeHero(modifier: Modifier, wide: Boolean) {
+    Surface(modifier, shape = panelShape, color = AppColors.boardBg, border = BorderStroke(1.dp, AppColors.rim)) {
+        Row(
+            Modifier.background(Brush.horizontalGradient(listOf(AppColors.panelBg, AppColors.raised)))
+                .padding(horizontal = if (wide) 24.dp else 14.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("НАСТОЛЬНОЕ ПРИКЛЮЧЕНИЕ", fontSize = 11.sp, letterSpacing = 1.sp,
+                    fontWeight = FontWeight.SemiBold, color = AppColors.textMuted)
+                Text("Potions and Dungeons", Modifier.semantics { heading() }, color = AppColors.accent,
+                    fontFamily = LocalPersonalFont.current?.family ?: FontFamily.Serif, fontWeight = FontWeight.Bold,
+                    fontSize = if (wide) 44.sp else 31.sp, lineHeight = if (wide) 46.sp else 34.sp)
+                Text("1–$MAX_PLAYERS игроков", color = AppColors.textPrimary, fontSize = AppFonts.hint)
             }
-            Box(Modifier.align(Alignment.BottomEnd).offset(x = if (wide) (-46).dp else (-34).dp,
-                y = if (wide) (-42).dp else (-22).dp).size(if (wide) 64.dp else 37.dp)) {
-                PotionIcon(DeckSource.DLC, 1, Modifier.fillMaxSize())
-            }
+            AlchemySeal(Modifier.size(if (wide) 122.dp else 76.dp))
         }
-        Column(Modifier.align(Alignment.CenterStart).padding(start = if (wide) 32.dp else 18.dp, end = 12.dp)) {
-            val titleSize = if (wide) 54.sp else 34.sp
-            val lineHeight = if (wide) 57.sp else 38.sp
-            Text("Potions and", color = AppColors.textPrimary, fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold, fontSize = titleSize, lineHeight = lineHeight)
-            Text("Dungeons", color = AppColors.accent, fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold, fontSize = titleSize, lineHeight = lineHeight)
-            Spacer(Modifier.height(10.dp))
-            Text("Настольная игра для 1–$MAX_PLAYERS игроков", color = AppColors.textMuted,
-                fontSize = AppFonts.legend)
+    }
+}
+
+@Composable
+private fun AlchemySeal(modifier: Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val radius = size.minDimension * 0.47f
+            val ink = AppColors.accent.copy(alpha = 0.44f)
+            drawCircle(AppColors.screenBg.copy(alpha = 0.65f), radius)
+            drawCircle(ink, radius, style = Stroke(width = 1.dp.toPx()))
+            drawCircle(AppColors.rim, radius * 0.84f, style = Stroke(width = 1.dp.toPx()))
+            repeat(8) { i ->
+                rotate(i * 45f) {
+                    drawLine(ink, center.copy(y = center.y - radius * 0.95f),
+                        center.copy(y = center.y - radius * 0.87f), strokeWidth = 1.dp.toPx())
+                }
+            }
+            drawCircle(ink, 2.dp.toPx(), center + Offset(radius * 0.51f, -radius * 0.40f))
+            drawCircle(ink, 2.dp.toPx(), center + Offset(-radius * 0.48f, radius * 0.41f))
+        }
+        Box(Modifier.fillMaxSize(0.53f).clip(CircleShape)) {
+            PotionIcon(DeckSource.BASE, 0, Modifier.fillMaxSize())
         }
     }
 }

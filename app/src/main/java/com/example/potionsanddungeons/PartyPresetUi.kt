@@ -20,7 +20,7 @@ internal fun PartyPresetControls(
     var saveFailed by rememberSaveable { mutableStateOf(false) }
     val available = if (network) library.presets.filter { it.canUseInNetwork } else library.presets
 
-    OutlinedButton(onClick = { name = ""; saveFailed = false; naming = true },
+    PotionOutlinedButton(onClick = { name = ""; saveFailed = false; naming = true },
         enabled = rules.board.deckProblem(dlc, rules.choicePotions, rules.bossDuel) == null,
         modifier = Modifier.fillMaxWidth()) {
         Text("Сохранить пресет")
@@ -42,13 +42,13 @@ internal fun PartyPresetControls(
                 }
             },
             confirmButton = {
-                TextButton(enabled = trimmed.isNotEmpty() && !duplicate, onClick = {
+                PotionTextButton(enabled = trimmed.isNotEmpty() && !duplicate, onClick = {
                     runCatching { library.save(PartyPreset(trimmed, dlc, rules)) }
                         .onSuccess { naming = false }
                         .onFailure { saveFailed = true }
                 }) { Text("Сохранить") }
             },
-            dismissButton = { TextButton(onClick = { naming = false }) { Text("Отмена") } }
+            dismissButton = { PotionTextButton(onClick = { naming = false }) { Text("Отмена") } }
         )
     }
     if (choosing) {
@@ -64,7 +64,7 @@ internal fun PartyPresetControls(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { choosing = false }) { Text("Закрыть") } }
+            confirmButton = { PotionTextButton(onClick = { choosing = false }) { Text("Закрыть") } }
         )
     }
 }

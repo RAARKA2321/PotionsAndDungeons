@@ -78,7 +78,7 @@ internal fun DiceColorSettings(colors: DiceColors, onChange: (DiceColors) -> Uni
                     onClick={ onChange(if(sides==4) colors.copy(rainbowD4=true) else colors.copy(rainbowD6=true)) },
                     label={ Text("Радужный") }
                 )
-                TextButton(onClick={ customSides=sides }) { Text("Свой цвет") }
+                PotionTextButton(onClick={ customSides=sides }) { Text("Свой цвет") }
             }
         }
         Box(Modifier.width(120.dp).height(160.dp),contentAlignment=Alignment.Center) {
@@ -117,13 +117,13 @@ private fun CustomDiceColorDialog(initial: Color, onDismiss: () -> Unit, onApply
         text={ Column {
             Box(Modifier.fillMaxWidth().height(64.dp).background(color,RoundedCornerShape(12.dp)))
             Text("Оттенок")
-            Slider(hue,{hue=it},valueRange=0f..360f)
+            PotionSlider(hue,{hue=it},valueRange=0f..360f)
             Text("Насыщенность")
-            Slider(saturation,{saturation=it})
+            PotionSlider(saturation,{saturation=it})
             Text("Яркость")
-            Slider(brightness,{brightness=it})
+            PotionSlider(brightness,{brightness=it})
         } },
-        confirmButton={ TextButton(onClick={onApply(color)}) { Text("Применить") } },
-        dismissButton={ TextButton(onClick=onDismiss) { Text("Отмена") } }
+        confirmButton={ PotionTextButton(onClick={onApply(color)}) { Text("Применить") } },
+        dismissButton={ PotionTextButton(onClick=onDismiss) { Text("Отмена") } }
     )
 }

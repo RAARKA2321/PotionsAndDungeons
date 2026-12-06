@@ -14,12 +14,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,13 +89,13 @@ internal fun LanLobby(
                 if (room.paused) Text(room.status, color = AppColors.accent)
                 else if (room.names.size < 2) Text("Позови игрока или добавь бота.", color = AppColors.textMuted)
                 if (deckProblem != null) Text(deckProblem, color = AppColors.accent, fontSize = AppFonts.hint)
-                Button(onClick = room::start, enabled = room.names.size >= 2 && !room.paused && deckProblem == null,
+                PotionButton(onClick = room::start, enabled = room.names.size >= 2 && !room.paused && deckProblem == null,
                     modifier = Modifier.fillMaxWidth()) { Text("Начать игру") }
             } else if (room.connected) {
                 Text("Ждём, когда ведущий начнёт игру.")
             } else {
                 if (room.status.isNotEmpty()) Text(room.status, color = AppColors.textMuted)
-                Button(onClick = {
+                PotionButton(onClick = {
                     if (joining) {
                         if (online) room.joinOnline(endpoint, code, name, avatar)
                         else network.request { room.join(address, code, name, avatar) }
@@ -146,24 +143,24 @@ internal fun LanLobby(
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (room.canEditBots) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { room.configureBots(room.botCount + 1) },
+                        PotionOutlinedButton(onClick = { room.configureBots(room.botCount + 1) },
                             enabled = room.names.size < MAX_PLAYERS, modifier = Modifier.weight(1f)) {
                             Text("Добавить бота")
                         }
-                        if (room.botCount > 0) OutlinedButton(onClick = { room.configureBots(room.botCount - 1) },
+                        if (room.botCount > 0) PotionOutlinedButton(onClick = { room.configureBots(room.botCount - 1) },
                             modifier = Modifier.weight(1f)) { Text("Убрать бота") }
                     }
                 }
                 val field = room.boardOptions
                 BoardRulesSummary(field, room.dlcEnabled)
                 if (room.hosting) {
-                    OutlinedButton(onClick = { rulesExpanded = !rulesExpanded }, modifier = Modifier.fillMaxWidth()) {
+                    PotionOutlinedButton(onClick = { rulesExpanded = !rulesExpanded }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (rulesExpanded) "Правила партии ▴" else "Правила партии ▾")
                     }
                     if (rulesExpanded) {
                         CustomRuleSwitch("Дополнительные зелья (DLC)", room.dlcEnabled, room::configureDlc)
                         BoardOptionsEditor(field, customCards, layouts, room::configureBoard)
-                        OutlinedButton(onClick = { showDeckEditor = true }, modifier = Modifier.fillMaxWidth()) {
+                        PotionOutlinedButton(onClick = { showDeckEditor = true }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (field.deckRecipe == null) "Настроить колоду" else "Изменить колоду")
                         }
                         PartyPresetControls(presetLibrary, room.dlcEnabled, CustomRules(board = field),
@@ -172,9 +169,16 @@ internal fun LanLobby(
                 }
             }
         } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = !joining, onClick = { joining = false }, enabled = !room.busy, label = { Text("Создать") })
-                FilterChip(selected = joining, onClick = { joining = true }, enabled = !room.busy, label = { Text("Подключиться") })
+            MenuPanel("Сетевая комната") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = joining, onClick = { joining = true }, enabled = !room.busy,
+                        modifier = Modifier.weight(1f), label = { Text("Войти в комнату") })
+                    FilterChip(selected = !joining, onClick = { joining = false }, enabled = !room.busy,
+                        modifier = Modifier.weight(1f), label = { Text("Создать комнату") })
+                }
+                Text(if (joining) "Введи код или выбери открытую комнату ниже."
+                    else "Ты будешь ведущим и сможешь настроить правила.",
+                    color = AppColors.textMuted, fontSize = AppFonts.hint)
             }
             MenuPanel("Подключение") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -221,7 +225,7 @@ internal fun LanLobby(
                         else -> "Выбери комнату, чтобы подключиться."
                     }, color = AppColors.textMuted)
                     rooms.forEach { entry ->
-                        OutlinedButton(onClick = {
+                        PotionOutlinedButton(onClick = {
                             code = entry.code
                             room.joinOnline(endpoint, entry.code, name, avatar)
                         }, enabled = canEnterRoom, modifier = Modifier.fillMaxWidth()) {
@@ -229,7 +233,7 @@ internal fun LanLobby(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    TextButton(onClick = { refresh++ }, enabled = !loadingRooms && !room.busy) {
+                    PotionTextButton(onClick = { refresh++ }, enabled = !loadingRooms && !room.busy) {
                         Text("Обновить список")
                     }
                 }

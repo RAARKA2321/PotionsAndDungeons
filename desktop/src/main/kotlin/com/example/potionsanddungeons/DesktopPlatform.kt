@@ -150,6 +150,23 @@ internal fun MovementKeyHandler(onMove: (Direction) -> Boolean) {
 internal fun rememberNetworkAccess() = remember { NetworkAccess(false) { it() } }
 
 @Composable
+internal fun rememberPersonalFont(): PersonalFontControls {
+    val state = rememberPersonalFontState(File(gameDirectory, PERSONAL_FONT_NAME), validate = { font ->
+        val typeface = checkNotNull(org.jetbrains.skia.FontMgr.default.makeFromFile(font.absolutePath))
+        androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.platform.Typeface(typeface, alias = font.absolutePath))
+    }, replace = { source, target ->
+        try {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    })
+    return state.controls {
+        chooseFile("Выбрать файл шрифта", FileDialog.LOAD)?.let { file -> state.import(file::inputStream) }
+    }
+}
+
+@Composable
 internal fun rememberAvatarPicker(onPicked: (String) -> Unit): () -> Unit = {
     chooseFile("Выбрать фото", FileDialog.LOAD)?.let { onPicked(it.absolutePath) }
 }

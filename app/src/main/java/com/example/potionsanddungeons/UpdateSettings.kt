@@ -1,10 +1,7 @@
 package com.example.potionsanddungeons
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import java.io.File
@@ -138,15 +135,15 @@ internal fun UpdateSettings(controller: UpdateController) {
         if (controller.preferenceError) Text("Не удалось сохранить настройку автообновления.", color = AppColors.accent)
         if (controller.installError) Text("Не удалось запустить установку. Попробуй ещё раз.", color = AppColors.accent)
         if (controller.canInstall) {
-            Button(onClick = controller::install, modifier = Modifier.fillMaxWidth()) {
+            PotionButton(onClick = controller::install, modifier = Modifier.fillMaxWidth()) {
                 Text(if (controller.platform.target == UpdateTarget.WINDOWS) "Перезапустить и обновить" else "Установить обновление")
             }
         } else if (controller.canDownload) {
-            Button(onClick = controller::download, modifier = Modifier.fillMaxWidth()) { Text("Скачать обновление") }
+            PotionButton(onClick = controller::download, modifier = Modifier.fillMaxWidth()) { Text("Скачать обновление") }
         } else {
-            OutlinedButton(onClick = controller::check, enabled = !controller.busy,
+            PotionOutlinedButton(onClick = controller::check, enabled = !controller.busy,
                 modifier = Modifier.fillMaxWidth()) { Text("Проверить обновления") }
         }
-        TextButton(onClick = { runCatching { controller.platform.openReleases() } }) { Text("Открыть GitHub Releases") }
+        PotionTextButton(onClick = { runCatching { controller.platform.openReleases() } }) { Text("Открыть GitHub Releases") }
     }
 }

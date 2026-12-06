@@ -5,11 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -137,19 +134,19 @@ internal fun CustomCardsScreen(cards: List<CustomCard>, onChange: (List<CustomCa
     val title = if (index == null) "Мои зелья" else "Алхимическая комната"
     MenuPage(title, close, scroll = index == null, footer = {
         if (index == null) {
-            Button(onClick = { edit(-1) }, enabled = cards.size < CustomCard.MAX_CARDS, modifier = Modifier.fillMaxWidth()) {
+            PotionButton(onClick = { edit(-1) }, enabled = cards.size < CustomCard.MAX_CARDS, modifier = Modifier.fillMaxWidth()) {
                 Text("Сварить зелье")
             }
         } else {
-            OutlinedButton(onClick = ::startTest, enabled = effects.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+            PotionOutlinedButton(onClick = ::startTest, enabled = effects.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                 Text("Проверить на полигоне")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (index >= 0) TextButton(onClick = {
+                if (index >= 0) PotionTextButton(onClick = {
                     onChange(cards.filterIndexed { cardIndex, _ -> cardIndex != index })
                     editing = null
                 }) { Text("Удалить") }
-                Button(onClick = {
+                PotionButton(onClick = {
                     val card = CustomCard(name.trim(), effects, flavor.trim())
                     onChange(if (index < 0) cards + card else cards.toMutableList().apply { this[index] = card })
                     editing = null

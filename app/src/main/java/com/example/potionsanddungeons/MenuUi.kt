@@ -51,7 +51,7 @@ internal fun MenuPage(
                 PotionOutlinedButton(
                     onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("‹  Назад") }
-                Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = FontFamily.Serif,
+                Text(title, Modifier.weight(1f).semantics { heading() }, fontFamily = LocalPersonalFont.current?.family ?: FontFamily.Serif,
                     fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
             }
             HorizontalDivider(color = AppColors.rim)
@@ -79,7 +79,7 @@ internal fun MenuPanel(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (title != null) {
-                Text(title, Modifier.semantics { heading() }, color = AppColors.accent,
+                Text(title, Modifier.semantics { heading() }, color = AppColors.accent, fontFamily = LocalPersonalFont.current?.family,
                     fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
             content()
@@ -95,7 +95,7 @@ internal fun MenuLink(label: String, onClick: () -> Unit, modifier: Modifier = M
         .padding(start = 26.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(label, fontWeight = FontWeight.Medium, color = AppColors.textPrimary)
+            Text(label, fontWeight = FontWeight.Medium, color = AppColors.textPrimary, fontFamily = LocalPersonalFont.current?.family)
             if (detail != null) Text(detail, fontSize = AppFonts.legend, color = AppColors.textMuted)
         }
         Text("›", color = AppColors.accent, fontSize = 22.sp)
@@ -197,7 +197,7 @@ private fun HomeHero(modifier: Modifier, wide: Boolean) {
                 Text("НАСТОЛЬНОЕ ПРИКЛЮЧЕНИЕ", fontSize = 11.sp, letterSpacing = 1.sp,
                     fontWeight = FontWeight.SemiBold, color = AppColors.textMuted)
                 Text("Potions and Dungeons", Modifier.semantics { heading() }, color = AppColors.accent,
-                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+                    fontFamily = LocalPersonalFont.current?.family ?: FontFamily.Serif, fontWeight = FontWeight.Bold,
                     fontSize = if (wide) 44.sp else 31.sp, lineHeight = if (wide) 46.sp else 34.sp)
                 Text("1–$MAX_PLAYERS игроков", color = AppColors.textPrimary, fontSize = AppFonts.hint)
             }

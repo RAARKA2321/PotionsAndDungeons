@@ -132,6 +132,7 @@ val CARD_DESCRIPTIONS: Map<CardId, String> = mapOf(
 @Composable
 internal fun GameApp(session: GameSession, windowInsets: Modifier = Modifier) {
     val updates = rememberUpdateController()
+    val personalFont = rememberPersonalFont()
     LaunchedEffect(updates) { updates.check() }
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -155,7 +156,7 @@ internal fun GameApp(session: GameSession, windowInsets: Modifier = Modifier) {
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = AppColors.screenBg) {
             Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(AppColors.screenBg, Color(0xFF21192B), AppColors.screenBg)) ).then(windowInsets)) {
-                CompositionLocalProvider(LocalUpdates provides updates) { RootScreen(session) }
+                CompositionLocalProvider(LocalUpdates provides updates, LocalPersonalFont provides personalFont) { RootScreen(session) }
             }
         }
     }

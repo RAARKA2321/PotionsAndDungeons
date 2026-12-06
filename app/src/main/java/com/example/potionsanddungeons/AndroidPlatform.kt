@@ -133,6 +133,21 @@ internal fun rememberNetworkAccess(): NetworkAccess {
 }
 
 @Composable
+internal fun rememberPersonalFont(): PersonalFontControls {
+    val context = LocalContext.current.applicationContext
+    val state = rememberPersonalFontState(File(context.noBackupFilesDir, PERSONAL_FONT_NAME), validate = { font ->
+        val typeface = android.graphics.Typeface.createFromFile(font)
+        androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Typeface(typeface))
+    }, replace = { source, target ->
+        android.system.Os.rename(source.absolutePath, target.absolutePath)
+    })
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) state.import { checkNotNull(context.contentResolver.openInputStream(uri)) }
+    }
+    return state.controls { picker.launch(arrayOf("*/*")) }
+}
+
+@Composable
 internal fun rememberAvatarPicker(onPicked: (String) -> Unit): () -> Unit {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onPicked(uri.toString())

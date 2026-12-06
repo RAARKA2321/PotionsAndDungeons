@@ -76,7 +76,7 @@ internal fun PotionButton(
 ) {
     val eyeletInk = colors.contentColor.copy(alpha = if (enabled) .62f else .36f)
     Button(onClick = onClick, modifier = modifier.potionEyelet(eyeletInk, AppColors.boardBg),
-        shape = PotionTagShape, enabled = enabled, colors = colors, contentPadding = tagPadding, content = content)
+        shape = PotionTagShape, enabled = enabled, colors = colors, contentPadding = tagPadding) { val row = this; PersonalLabel { row.content() } }
 }
 
 @Composable
@@ -89,7 +89,7 @@ internal fun PotionOutlinedButton(
         enabled = enabled, shape = PotionTagShape,
         border = BorderStroke(1.dp, if (enabled) AppColors.rim else AppColors.rim.copy(alpha = .45f)),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = AppColors.raised, contentColor = AppColors.textPrimary),
-        contentPadding = compactTagPadding, content = content)
+        contentPadding = compactTagPadding) { val row = this; PersonalLabel { row.content() } }
 }
 
 @Composable
@@ -101,7 +101,7 @@ internal fun PotionTextButton(
         modifier = modifier.potionEyelet(AppColors.accent.copy(alpha = if (enabled) .70f else .30f), AppColors.screenBg),
         enabled = enabled, shape = PotionTagShape,
         colors = ButtonDefaults.textButtonColors(containerColor = AppColors.boardBg, contentColor = AppColors.accent),
-        contentPadding = compactTagPadding, content = content)
+        contentPadding = compactTagPadding) { val row = this; PersonalLabel { row.content() } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

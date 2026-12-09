@@ -2,7 +2,6 @@ package com.example.potionsanddungeons
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -200,6 +199,7 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
     val retainPhoto = rememberAvatarPermission()
     val updates = LocalUpdates.current
     val personalFont = LocalPersonalFont.current
+    val replayPrologue = LocalReplayPrologue.current
     pendingCrop?.let { saved ->
         AvatarCropDialog(AvatarCrop.decode(saved), onDismiss = { pendingCrop = null }) { crop ->
             runCatching {
@@ -213,10 +213,13 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
     MenuPage("Настройки", onDismiss, scroll = false, footer = {
         PotionButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Готово") }
     }) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(selected = section == 0, onClick = { section = 0 }, label = { Text("Аватарки") })
             FilterChip(selected = section == 1, onClick = { section = 1 }, label = { Text("Кубики") })
             if (personalFont != null) FilterChip(selected = section == 3, onClick = { section = 3 }, label = { Text("Шрифт") })
+            if (replayPrologue != null) FilterChip(selected = section == 4, onClick = { section = 4 },
+                label = { Text("Пролог") })
             if (updates != null) {
                 FilterChip(selected = section == 2, onClick = { section = 2 },
                     label = { Text(if (updates.hasUpdate) "Обновления · есть новое" else "Обновления") })
@@ -253,6 +256,13 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
                     error?.let { Text(it, color = AppColors.accent) }
                 } else if (section == 3 && personalFont != null) {
                     PersonalFontSettings(personalFont)
+                } else if (section == 4 && replayPrologue != null) {
+                    MenuPanel("Лавка незнакомца") {
+                        Text("История столицы, лавки мага и Красного глаза.")
+                        PotionButton(onClick = replayPrologue, modifier = Modifier.fillMaxWidth()) {
+                            Text("Смотреть пролог")
+                        }
+                    }
                 } else if (section == 2 && updates != null) {
                     UpdateSettings(updates)
                 } else {

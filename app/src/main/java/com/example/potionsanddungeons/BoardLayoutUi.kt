@@ -1,8 +1,12 @@
 package com.example.potionsanddungeons
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -72,6 +76,12 @@ internal fun BoardLayoutsScreen(
     }
     val back = { if (!busy) onBack() }
     BackHandler(onBack = back)
+    if (usesDesktopMenu) {
+        DesktopMapArchive(layouts, busy, message, back, onCreate = { editing = -1 },
+            onOpen = { editing = it }, onImport = { chooseBoardFile(files.pick) },
+            onExport = { layout -> chooseBoardFile { files.save(layout) } })
+        return
+    }
     MenuPage("Мои поля", back, footer = {
         val hasSpace = layouts.size < BoardLayout.MAX_LAYOUTS
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -213,7 +223,7 @@ private fun BoardLayoutEditor(
         return
     }
     BackHandler(onBack = onBack)
-    MenuPage("Мастерская полей", onBack, footer = {
+    val footer: @Composable () -> Unit = {
         if (problem != null) Text(problem, color = AppColors.accent, fontSize = AppFonts.legend)
         PotionOutlinedButton(onClick = ::startPractice, enabled = geometryProblem == null,
             modifier = Modifier.fillMaxWidth()) { Text("Проверить в игре") }
@@ -223,40 +233,45 @@ private fun BoardLayoutEditor(
                 onSave(makeLayout(name.trim()))
             }) { Text("Сохранить поле") }
         }
-    }) {
-        val map: @Composable () -> Unit = {
-            MenuPanel("Чертёж") {
-                Text(tool.instruction, color = AppColors.textMuted, fontSize = AppFonts.hint)
-                MapDraft(grid, size, tiles, starts, bossStarts, potions, doors, tool, ::edit)
-            }
+    }
+    val map: @Composable () -> Unit = {
+        MenuPanel("Чертёж") {
+            Text(tool.instruction, color = AppColors.textMuted, fontSize = AppFonts.hint)
+            MapDraft(grid, size, tiles, starts, bossStarts, potions, doors, tool, ::edit)
         }
-        val tools: @Composable () -> Unit = {
-            MapToolRack(tool) { tool = it }
-        }
-        val settings: @Composable () -> Unit = {
-            MenuPanel("Размер и название") {
-                OutlinedTextField(name, { name = it.take(BoardLayout.MAX_NAME) }, label = { Text("Название поля") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(), isError = duplicate)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BoardLayout.SIZES.forEach { side ->
-                        FilterChip(size == side, onClick = { changeSize(side) }, label = { Text("$side×$side") })
-                    }
+    }
+    val tools: @Composable () -> Unit = {
+        MapToolRack(tool) { tool = it }
+    }
+    val settings: @Composable () -> Unit = {
+        MenuPanel("Размер и название") {
+            OutlinedTextField(name, { name = it.take(BoardLayout.MAX_NAME) }, label = { Text("Название поля") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(), isError = duplicate)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BoardLayout.SIZES.forEach { side ->
+                    FilterChip(size == side, onClick = { changeSize(side) }, label = { Text("$side×$side") })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PotionTextButton(enabled = tiles.isNotEmpty(), onClick = {
-                        tiles = emptySet()
-                        starts = emptyMap()
-                        bossStarts = emptyList()
-                        potions = emptySet()
-                        doors = emptySet()
-                        tool = MapTool.TILE
-                    }) { Text("Очистить") }
-                    PotionTextButton(enabled = tiles.size < grid.size, onClick = { tiles = grid.toSet() }) { Text("Заполнить") }
-                }
-                Text("Пустые стартовые позиции и зелья игра расставит сама.",
-                    color = AppColors.textMuted, fontSize = AppFonts.legend)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                PotionTextButton(enabled = tiles.isNotEmpty(), onClick = {
+                    tiles = emptySet()
+                    starts = emptyMap()
+                    bossStarts = emptyList()
+                    potions = emptySet()
+                    doors = emptySet()
+                    tool = MapTool.TILE
+                }) { Text("Очистить") }
+                PotionTextButton(enabled = tiles.size < grid.size, onClick = { tiles = grid.toSet() }) { Text("Заполнить") }
+            }
+            Text("Пустые стартовые позиции и зелья игра расставит сама.",
+                color = AppColors.textMuted, fontSize = AppFonts.legend)
         }
+    }
+    if (usesDesktopMenu) {
+        DesktopCartographyEditor(name, size, onBack, map, tools, settings, footer)
+        return
+    }
+    MenuPage("Мастерская полей", onBack, footer = footer) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 640.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -311,11 +326,14 @@ private fun MapDraft(
     bossStarts: List<Cell>, potions: Set<Cell>, doors: Set<Cell>, tool: MapTool, onEdit: (Cell) -> Unit
 ) {
     val paper = RoundedCornerShape(12.dp)
-    BoxWithConstraints(Modifier.fillMaxWidth()
+    val desktop = usesDesktopMenu
+    val paperDecor = if (desktop) Modifier else Modifier
         .background(Brush.verticalGradient(listOf(Color(0xFF213E4D), Color(0xFF162B3B))), paper)
         .border(1.dp, Color(0xFF587C8C), paper)
+    BoxWithConstraints(Modifier.fillMaxWidth().then(paperDecor)
         .padding(horizontal = 6.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
-        val edge = 17.dp
+        if (desktop) Canvas(Modifier.matchParentSize()) { drawCartographyParchment() }
+        val edge = if (desktop) 28.dp else 17.dp
         val step = minOf((maxWidth - edge * 2).coerceAtLeast(0.dp) / size, 56.dp)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             MapWall(Wall.TOP, Modifier.height(edge))
@@ -344,10 +362,22 @@ private fun MapDraft(
                                 val accent = fixture?.tint ?: occupants.firstOrNull()?.tint
                                     ?: MapTool.POTION.tint.takeIf { hasPotion }
                                 val shape = RoundedCornerShape(6.dp)
-                                Box(Modifier.size(step).padding(1.dp).clip(shape)
+                                val surface = if (desktop) {
+                                    val ghost = if (!active && tool == MapTool.TILE) remember { MutableInteractionSource() } else null
+                                    val hovering = ghost?.collectIsHoveredAsState()?.value ?: false
+                                    (if (ghost != null) Modifier.hoverable(ghost) else Modifier).inkedMapCell(
+                                        active, accent,
+                                        topEdge = Cell(cell.row - 1, cell.col) !in tiles,
+                                        rightEdge = Cell(cell.row, cell.col + 1) !in tiles,
+                                        bottomEdge = Cell(cell.row + 1, cell.col) !in tiles,
+                                        leftEdge = Cell(cell.row, cell.col - 1) !in tiles,
+                                        hovering = hovering)
+                                }
+                                else Modifier.padding(1.dp).clip(shape)
                                     .background(if (active) accent?.copy(alpha = 0.17f) ?: Color(0xFF2B4655) else AppColors.screenBg)
                                     .border(1.dp, accent?.copy(alpha = 0.75f)
                                         ?: AppColors.textMuted.copy(alpha = if (active) 0.37f else 0.18f), shape)
+                                Box(Modifier.size(step).then(surface)
                                     .clickable(enabled = canEdit, onClick = { onEdit(cell) })
                                     .semantics {
                                         val contents = occupants.map { it.label } +
@@ -356,14 +386,14 @@ private fun MapDraft(
                                             if (contents.isNotEmpty()) contents.joinToString(", ")
                                             else if (active) "Клетка" else "Пусто"
                                     }, contentAlignment = Alignment.Center) {
-                                    fixture?.let { MapMarker(it, Modifier.size(step * 0.62f)) }
+                                    fixture?.let { MapMarker(it, Modifier.size(step * 0.62f), ink = desktop) }
                                     if (occupants.isNotEmpty()) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             val textSize = (step.value * 0.30f).coerceIn(7f, 13f).sp
                                             occupants.chunked(4).forEach { group ->
                                                 Row {
                                                     group.forEach { player ->
-                                                        Text(player.symbol, color = player.tint, fontWeight = FontWeight.Bold,
+                                                        Text(player.symbol, color = if (desktop) cartographyInk(player.tint) else player.tint, fontWeight = FontWeight.Bold,
                                                             fontSize = textSize, lineHeight = textSize)
                                                     }
                                                 }
@@ -388,16 +418,16 @@ private fun MapDraft(
 }
 
 @Composable
-private fun MapMarker(tool: MapTool, modifier: Modifier) {
+private fun MapMarker(tool: MapTool, modifier: Modifier, ink: Boolean = false) {
     if (tool == MapTool.POTION) PotionIcon(DeckSource.BASE, 0, modifier)
     else Box(modifier, contentAlignment = Alignment.Center) {
-        Text(tool.symbol, color = tool.tint, fontWeight = FontWeight.Bold, fontSize = AppFonts.hint)
+        Text(tool.symbol, color = if (ink) cartographyInk(tool.tint) else tool.tint, fontWeight = FontWeight.Bold, fontSize = AppFonts.hint)
     }
 }
 
 @Composable
 private fun MapWall(wall: Wall, modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
-        Text(wall.number.toString(), color = AppColors.wallNumber, fontSize = AppFonts.chipCounter)
+        Text(wall.number.toString(), color = if (usesDesktopMenu) Color(0xFF302124) else AppColors.wallNumber, fontSize = AppFonts.chipCounter)
     }
 }

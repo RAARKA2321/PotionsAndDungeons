@@ -137,7 +137,7 @@ internal fun AlchemyRoom(
 }
 
 @Composable
-private fun IngredientAction(symbol: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun IngredientAction(symbol: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick, Modifier.semantics { contentDescription = description }, enabled = enabled) {
         Text(symbol, fontSize = 20.sp)
     }
@@ -193,7 +193,7 @@ private fun IngredientShelf(
 }
 
 @Composable
-private fun IngredientIcon(effect: CardId) {
+internal fun IngredientIcon(effect: CardId) {
     Canvas(Modifier.size(32.dp)) {
         val w = size.width
         val tint = effect.ingredientColor()
@@ -213,7 +213,11 @@ private fun ingredientShard(center: Offset, span: Float) = Path().apply {
 }
 
 @Composable
-private fun Cauldron(effects: List<CardId>, droppedIngredient: CardId?, dropCount: Int, height: Dp) {
+internal fun Cauldron(
+    effects: List<CardId>, droppedIngredient: CardId?, dropCount: Int, height: Dp,
+    background: Boolean = true, animateFlight: Boolean = true, foreground: Boolean = false,
+    brewFraction: () -> Float = { 0f },
+) {
     val animation = remember { Animatable(1f) }
     LaunchedEffect(dropCount) {
         if (dropCount > 0) {
@@ -224,7 +228,13 @@ private fun Cauldron(effects: List<CardId>, droppedIngredient: CardId?, dropCoun
     val liquid = effects.foldIndexed(Color(0xFF467F76)) { index, mix, effect ->
         lerp(mix, effect.ingredientColor(), 1f / (index + 1))
     }
-    Canvas(Modifier.fillMaxWidth().height(height).background(AppColors.screenBg, RoundedCornerShape(12.dp))) {
+    Canvas(Modifier.fillMaxWidth().height(height).then(
+        if (background) Modifier.background(AppColors.screenBg, RoundedCornerShape(12.dp)) else Modifier
+    )) {
+        if (foreground) {
+            drawForegroundCauldron(liquid, droppedIngredient, animation.value, animateFlight, brewFraction())
+            return@Canvas
+        }
         val unit = size.height
         val left = (size.width - unit) / 2f
         fun point(x: Float, y: Float) = Offset(left + x * unit, y * unit)
@@ -233,11 +243,22 @@ private fun Cauldron(effects: List<CardId>, droppedIngredient: CardId?, dropCoun
             Brush.radialGradient(listOf(liquid.copy(alpha = 0.25f), Color.Transparent), point(0.5f, 0.44f), unit * 0.61f),
             radius = unit * 0.61f, center = point(0.5f, 0.44f)
         )
-        drawOval(Color(0xFF0C151E), point(0.15f, 0.79f), Size(unit * 0.70f, unit * 0.11f))
-        drawOval(Color(0xFF754632), point(0.36f, 0.79f), Size(unit * 0.28f, unit * 0.064f))
-        drawOval(Color(0xFFF3A44C), point(0.43f, 0.785f), Size(unit * 0.14f, unit * 0.035f))
-        drawLine(Color(0xFF4E6571), point(0.35f, 0.70f), point(0.30f, 0.81f), unit * 0.059f)
-        drawLine(Color(0xFF4E6571), point(0.65f, 0.70f), point(0.70f, 0.81f), unit * 0.059f)
+        if (background) {
+            drawOval(Color(0xFF0C151E), point(0.15f, 0.79f), Size(unit * 0.70f, unit * 0.11f))
+            drawOval(Color(0xFF754632), point(0.36f, 0.79f), Size(unit * 0.28f, unit * 0.064f))
+            drawOval(Color(0xFFF3A44C), point(0.43f, 0.785f), Size(unit * 0.14f, unit * 0.035f))
+        } else {
+            drawOval(Color(0xFF080B12).copy(alpha = .43f), point(0.18f, 0.81f), Size(unit * 0.64f, unit * 0.075f))
+            for (foot in listOf(.30f, .70f)) {
+                drawOval(Color(0xFF08090D).copy(alpha = .79f), point(foot - .045f, 0.841f),
+                    Size(unit * .09f, unit * .028f))
+            }
+            drawOval(Color(0xFFB56532).copy(alpha = .70f), point(0.41f, 0.827f), Size(unit * 0.18f, unit * 0.030f))
+            drawOval(Color(0xFFF3A44C), point(0.46f, 0.826f), Size(unit * 0.08f, unit * 0.015f))
+        }
+        val footY = if (background) 0.81f else 0.849f
+        drawLine(Color(0xFF4E6571), point(0.35f, 0.70f), point(0.30f, footY), unit * 0.059f)
+        drawLine(Color(0xFF4E6571), point(0.65f, 0.70f), point(0.70f, footY), unit * 0.059f)
         val pot = Path().apply {
             val rimLeft = point(0.19f, 0.44f)
             moveTo(rimLeft.x, rimLeft.y)
@@ -249,8 +270,10 @@ private fun Cauldron(effects: List<CardId>, droppedIngredient: CardId?, dropCoun
         drawRoundRect(Color(0xFF6C8592), point(0.16f, 0.40f), Size(unit * 0.68f, unit * 0.095f), CornerRadius(unit * 0.043f))
         drawOval(Color(0xFF172530), point(0.18f, 0.365f), Size(unit * 0.64f, unit * 0.117f))
         drawOval(liquid, point(0.22f, 0.39f), Size(unit * 0.56f, unit * 0.071f))
+        val fraction = brewFraction()
+        if (fraction > 0f) drawBrewVortex(point(.50f, .427f), unit * .273f, unit * .034f, liquid, fraction)
         val progress = animation.value
-        val impact = 0.34f
+        val impact = if (animateFlight) 0.34f else 0f
         if (droppedIngredient != null && progress < impact) {
             val flight = progress / impact
             val position = point(0.92f - flight * 0.42f, 0.21f - flight * 0.52f + flight * flight * 0.72f)
@@ -285,7 +308,7 @@ private fun Cauldron(effects: List<CardId>, droppedIngredient: CardId?, dropCoun
     }
 }
 
-private fun CardId.ingredientColor() = when (ordinal % 5) {
+internal fun CardId.ingredientColor() = when (ordinal % 5) {
     0 -> Color(0xFF72DAB7)
     1 -> Color(0xFFFCB660)
     2 -> Color(0xFF70BFF1)
@@ -293,7 +316,7 @@ private fun CardId.ingredientColor() = when (ordinal % 5) {
     else -> Color(0xFFEF8FA4)
 }
 
-private fun CardId.ingredientName() = when (this) {
+internal fun CardId.ingredientName() = when (this) {
     CardId.SPEED -> "Перо ветра"
     CardId.SLOWDOWN -> "Липкая смола"
     CardId.SHIELD -> "Кусочек панциря"

@@ -26,6 +26,7 @@ import javax.imageio.ImageIO
 
 internal const val defaultRelayEndpoint = PUBLIC_RELAY_ENDPOINT
 internal const val supportsMovementKeys = true
+internal const val usesDesktopMenu = true
 private val gameDirectory = File(
     System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"),
     "PotionsAndDungeons"
@@ -36,6 +37,12 @@ private val LocalUpdateExit = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 fun main() = application {
     val session = remember { GameSession(FilePreferences("saved_match")) }
+    val introPreferences = remember { DesktopProloguePreferences(FilePreferences("prologue")) }
+    var showPrologue by remember { mutableStateOf(introPreferences.shouldPlay()) }
+    fun leavePrologue(seen: Boolean) {
+        if (seen) introPreferences.markSeen()
+        showPrologue = false
+    }
     val backActions = remember { mutableListOf<() -> Unit>() }
     val movement = remember { mutableStateOf<((Direction) -> Boolean)?>(null) }
     val exit = remember { { exitApplication() } }
@@ -64,7 +71,11 @@ fun main() = application {
     ) {
         CompositionLocalProvider(LocalBackActions provides backActions, LocalMovementAction provides movement,
             LocalUpdateExit provides exit) {
-            GameApp(session)
+            val prologue: (@Composable () -> Unit)? = if (showPrologue) ({
+                val showing = showPrologue
+                if (showing) DesktopPrologue(onExit = ::leavePrologue)
+            }) else null
+            GameApp(session, prologue = prologue, replayPrologue = { showPrologue = true })
         }
     }
 }

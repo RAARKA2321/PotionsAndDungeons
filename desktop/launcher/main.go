@@ -28,7 +28,7 @@ func main() {
 	if err != nil {
 		title, _ := syscall.UTF16PtrFromString("Potions and Dungeons")
 		message, _ := syscall.UTF16PtrFromString("Не удалось запустить игру. Распакуй ZIP целиком.\n\n" + err.Error())
-		syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(
+		user32.NewProc("MessageBoxW").Call(
 			0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(title)), 0x10)
 	}
 }
@@ -43,7 +43,14 @@ func runInstalledGame(root string) error {
 			"-cp", filepath.Join(build.dir, "lib", "*"),
 			"com.example.potionsanddungeons.DesktopPlatformKt")
 		game.Dir = root
-		err := game.Run()
+		err := game.Start()
+		if err == nil {
+			stop := make(chan struct{})
+			foreground := activateOnLaunch(game.Process.Pid, stop)
+			err = game.Wait()
+			close(stop)
+			<-foreground
+		}
 		if err != nil && build.dir != root {
 			// Retain the original installation and exclude a build that failed to launch.
 			_ = os.WriteFile(filepath.Join(build.dir, "failed"), nil, 0600)

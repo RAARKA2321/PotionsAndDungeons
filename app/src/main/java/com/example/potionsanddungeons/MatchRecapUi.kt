@@ -28,6 +28,7 @@ internal fun MatchRecapScreen(engine: GameEngine, onBack: () -> Unit) {
                             val radius = if (cause.radius == 0) "" else " Радиус атаки — ${cause.radius} кл."
                             Text("${cause.name} настиг игрока на клетке $cell. Атака с клетки $attack$approach.$radius")
                         }
+                        EliminationCause.DungeonSeal -> Text("Подземелье сомкнулось; никто не выжил.")
                         is EliminationCause.Werewolf -> Text("${cause.name} в облике оборотня атаковал на клетке $cell.")
                     }
                     val details = buildList {

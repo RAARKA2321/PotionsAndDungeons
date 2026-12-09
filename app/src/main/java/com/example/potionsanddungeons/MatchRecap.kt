@@ -9,6 +9,7 @@ internal class PlayerRecap {
 
 internal sealed interface EliminationCause {
     data class Boss(val name: String, val from: Cell, val attackFrom: Cell, val radius: Int) : EliminationCause
+    data object DungeonSeal : EliminationCause
     data class Werewolf(val name: String) : EliminationCause
 }
 

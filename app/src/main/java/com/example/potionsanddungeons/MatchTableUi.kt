@@ -23,16 +23,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun MatchTableLayout(
     modifier: Modifier,
     header: @Composable () -> Unit,
+    showDesktopLegend: Boolean = false,
     board: @Composable () -> Unit,
     roster: @Composable (Boolean) -> Unit,
     controls: @Composable () -> Unit
 ) {
     BoxWithConstraints(modifier) {
+        if (!supportsMovementKeys && touchWideScene(maxWidth.value, maxHeight.value)) {
+            // Keep the board planted while a long roster scrolls independently.
+            // It gives a phone all available board height, even on a short display.
+            val sidebar = (maxWidth * .34f).coerceIn(174.dp, 248.dp)
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                header()
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) { board() }
+                    Column(Modifier.width(sidebar).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        controls()
+                        Surface(color = AppColors.panelBg, shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, AppColors.rim)) {
+                            Column(Modifier.fillMaxWidth().padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("Участники", color = AppColors.accent, fontWeight = FontWeight.SemiBold)
+                                roster(true)
+                            }
+                        }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
         val wide = maxWidth >= 720.dp
         val sidebarWidth = 232.dp
         val gap = 16.dp
@@ -45,7 +71,10 @@ internal fun MatchTableLayout(
             header()
             if (wide) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    Box(Modifier.weight(1f).height(tableSide)) { board() }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.fillMaxWidth().height(tableSide)) { board() }
+                        if (showDesktopLegend) DesktopMatchLegend()
+                    }
                     Column(Modifier.width(sidebarWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         controls()
                         Surface(
@@ -53,7 +82,7 @@ internal fun MatchTableLayout(
                             border = BorderStroke(1.dp, AppColors.rim)
                         ) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Игроки", color = AppColors.accent, fontWeight = FontWeight.SemiBold)
+                                Text(if (showDesktopLegend) "Участники" else "Игроки", color = AppColors.accent, fontWeight = FontWeight.SemiBold)
                                 roster(true)
                             }
                         }
@@ -62,6 +91,7 @@ internal fun MatchTableLayout(
             } else {
                 roster(false)
                 Box(Modifier.fillMaxWidth().height(tableSide)) { board() }
+                if (showDesktopLegend) DesktopMatchLegend()
                 controls()
             }
             Spacer(Modifier.height(4.dp))
@@ -73,12 +103,14 @@ internal fun MatchTableLayout(
 internal fun MatchRoster(
     engine: GameEngine, avatars: Map<Int, LanAvatar>?, detailed: Boolean, onPlayerClick: (Player) -> Unit
 ) {
+    val desktopArt = LocalDesktopMatchArt.current
     val current = engine.turnOrder.getOrNull(engine.currentTurnIndex).takeUnless { engine.awaitingBossMove || engine.gameOver }
     val choice = engine.pendingChoice as? PendingChoice.ChoosePlayer
     val entry: @Composable (Int, Player, Dp) -> Unit = { index, player, width ->
         val targeted = choice?.allowed?.invoke(player) == true
         val active = player === current
-        val color by animateColorAsState(if (targeted) AppColors.accent else if (active) AppColors.moveHighlight else AppColors.rim)
+        val color by animateColorAsState(if (targeted) AppColors.accent
+            else if (active && desktopArt) playerPalette[index] else if (active) AppColors.moveHighlight else AppColors.rim)
         val shape = RoundedCornerShape(12.dp)
         Column(
             (if (detailed) Modifier.fillMaxWidth() else Modifier.width(width))
@@ -100,7 +132,10 @@ internal fun MatchRoster(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     portrait()
                     Text(name, color = if (player.alive) AppColors.textPrimary else AppColors.textMuted,
+                        modifier = if (desktopArt) Modifier.weight(1f) else Modifier,
                         fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (desktopArt && active) Text("Ход", color = AppColors.accent, fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold)
                 }
                 PlayerEffectSummary(player)
             } else {
@@ -119,13 +154,53 @@ internal fun MatchRoster(
             }
         }
     }
-    if (detailed) engine.players.forEachIndexed { index, player -> entry(index, player, Dp.Unspecified) }
-    else BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val count = engine.players.size.coerceAtLeast(1)
+    val bossStatus = desktopArt && engine.bosses.isNotEmpty()
+    if (detailed) {
+        engine.players.forEachIndexed { index, player -> entry(index, player, Dp.Unspecified) }
+        if (bossStatus) BossRosterPortrait(engine, Modifier.fillMaxWidth(), detailed = true)
+    } else BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val count = (engine.players.size + if (bossStatus) 1 else 0).coerceAtLeast(1)
         val spacing = 6.dp
         val width = ((maxWidth - spacing * (count - 1)) / count).coerceIn(58.dp, 86.dp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-            engine.players.forEachIndexed { index, player -> entry(index, player, width) }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                engine.players.forEachIndexed { index, player -> entry(index, player, width) }
+                if (bossStatus) BossRosterPortrait(engine, Modifier.width(width), detailed = false)
+            }
+            if (bossStatus) BossStatusSummary(engine, Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun BossRosterPortrait(engine: GameEngine, modifier: Modifier, detailed: Boolean) {
+    val active = engine.awaitingBossMove && !engine.gameOver
+    val rim = if (active) Color(0xFFF2A083) else Color(0xFF73505D)
+    val shape = RoundedCornerShape(12.dp)
+    val portrait: @Composable () -> Unit = {
+        Box(Modifier.size(28.dp).background(Color(0xFF492E40), CircleShape), contentAlignment = Alignment.Center) {
+            DungeonGuardian(stunned = false, Modifier.size(23.dp))
+            AvatarImage("boss", Modifier.fillMaxSize())
+        }
+    }
+    val name = if (engine.bosses.size > 1) "Боссы · ${engine.bosses.size}" else "Босс"
+    val panel = modifier.then(eyeSpot(EyeMark.BOSS_STATUS)).background(Color(0xFF2E202C), shape).border(1.dp, rim, shape)
+        .padding(horizontal = 8.dp, vertical = 6.dp)
+    if (detailed) {
+        Column(panel, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                portrait()
+                Text(name, Modifier.weight(1f), color = Color(0xFFF8C5AA), fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (active) Text("Ход", color = rim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+            BossStatusSummary(engine, Modifier.fillMaxWidth().padding(start = 4.dp))
+        }
+    } else {
+        Column(panel, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            portrait()
+            Text(name, color = Color(0xFFF8C5AA), fontSize = AppFonts.chipCounter, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
         }
     }
 }

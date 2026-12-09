@@ -24,7 +24,7 @@ private enum class DeckTab(val title: String) {
 @Composable
 internal fun DeckEditorScreen(
     board: BoardOptions, library: List<CustomCard>, dlc: Boolean, choices: Boolean = false, duel: Boolean = false,
-    onApply: (BoardOptions) -> Unit, onBack: () -> Unit
+    onApply: (BoardOptions) -> Unit, onBack: () -> Unit, handleBack: Boolean = true
 ) {
     val recipeSaver = Saver<DeckRecipe, String>(
         save = { it.toJson().toString() }, restore = { readDeckRecipe(JSONObject(it)) }
@@ -41,7 +41,7 @@ internal fun DeckEditorScreen(
     val problem = draft.deckProblem(dlc, choices, duel)
     val stock = stockDeckCards(dlc, choices, duel)
 
-    BackHandler(onBack = onBack)
+    BackHandler(enabled = handleBack, onBack = onBack)
     MenuPage("Колода партии", onBack, scroll = false, footer = {
         BoardRulesSummary(draft, dlc, choices = choices, duel = duel)
         if (problem != null) Text(problem, color = AppColors.accent, fontSize = AppFonts.hint)

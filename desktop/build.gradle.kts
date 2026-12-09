@@ -8,13 +8,16 @@ plugins {
 val desktopTarget = providers.gradleProperty("desktopTarget").orNull
 version = "1.11.0"
 
-sourceSets.main { resources.srcDir("../app/src/main/resources") }
+sourceSets.main {
+    resources.srcDir("../app/src/main/resources")
+    resources.srcDir("../app/src/main/assets")
+}
 
 kotlin {
     jvmToolchain(21)
     sourceSets.main {
         kotlin.srcDir("../app/src/main/java")
-        kotlin.exclude("**/MainActivity.kt", "**/AndroidPlatform.kt", "**/ui/theme/**")
+        kotlin.exclude("**/MainActivity.kt", "**/AndroidPlatform.kt", "**/AndroidStoryFilm.kt", "**/ui/theme/**")
     }
     sourceSets.test {
         kotlin.srcDir("../app/src/test/java")

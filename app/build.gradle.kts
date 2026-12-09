@@ -18,7 +18,7 @@ android {
         applicationId = "com.example.potionsanddungeons"
         minSdk = 24
         targetSdk = 37
-        versionCode = 23
+        versionCode = 24
         versionName = "1.11.0"
         buildConfigField("String", "RELAY_ENDPOINT", "\"$relayEndpoint\"")
 
@@ -26,6 +26,12 @@ android {
     }
 
     buildTypes {
+        create("preview") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-mobile-preview.2"
+        }
         release {
             optimization {
                 enable = true

@@ -20,9 +20,7 @@ game_dir="$stage_dir/PotionsAndDungeons"
 mkdir -p "$game_dir"
 cp -R -- "$jre_dir" "$game_dir/runtime"
 cp -R -- "$install_dir/lib" "$game_dir/lib"
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
-    -ldflags="-s -w -H windowsgui -X main.version=$version" \
-    -o "$game_dir/PotionsAndDungeons.exe" "$desktop_dir/launcher/main.go"
-cp -- "$(go env GOROOT)/LICENSE" "$game_dir/Go-LICENSE.txt"
+"$desktop_dir/launcher/build.sh" "$version" "$game_dir/PotionsAndDungeons.exe"
+cp -- "$("${GO_BINARY:-go}" env GOROOT)/LICENSE" "$game_dir/Go-LICENSE.txt"
 (cd -- "$stage_dir" && zip -qr "$stage_dir/game.zip" PotionsAndDungeons)
 cp -- "$stage_dir/game.zip" "$output_path"

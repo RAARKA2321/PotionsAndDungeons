@@ -38,7 +38,7 @@ private enum class NetworkMode(val title: String) {
 @Composable
 internal fun LanLobby(
     room: LanRoom, customCards: List<CustomCard>, layouts: List<BoardLayout>,
-    presetLibrary: PartyPresetLibrary, onBack: () -> Unit
+    presetLibrary: PartyPresetLibrary, onBack: () -> Unit, desktopBoard: Boolean = false
 ) {
     var mode by rememberSaveable { mutableStateOf(NetworkMode.INTERNET) }
     val online = mode == NetworkMode.INTERNET
@@ -61,7 +61,7 @@ internal fun LanLobby(
     var roomListFailed by remember { mutableStateOf(false) }
     var showDeckEditor by rememberSaveable { mutableStateOf(false) }
     val deckProblem = room.boardOptions.deckProblem(room.dlcEnabled)
-    val browse = online && joining && !room.connected && endpoint.isNotBlank()
+    val browse = online && (joining || desktopBoard) && !room.connected && endpoint.isNotBlank()
     LaunchedEffect(browse, endpoint, refresh) {
         if (browse) {
             rooms = emptyList()
@@ -83,8 +83,51 @@ internal fun LanLobby(
         return
     }
 
+    val submit = {
+        if (joining) {
+            if (online) room.joinOnline(endpoint, code, name, avatar)
+            else network.request { room.join(address, code, name, avatar) }
+        } else {
+            if (online) room.hostOnline(endpoint, name, avatar, listed)
+            else network.request { room.host(name, avatar) }
+        }
+    }
+    val canSubmit = canEnterRoom && if (joining) {
+        code.length == 6 && (if (online) endpoint else address).isNotBlank()
+    } else !online || endpoint.isNotBlank()
+    val editName: (String) -> Unit = {
+        name = it.take(20)
+        namePreferences.put(mapOf("name" to name))
+    }
+    val enterListedRoom: (ListedRoom) -> Unit = { entry ->
+        code = entry.code
+        room.joinOnline(endpoint, entry.code, name, avatar)
+    }
+    if (desktopBoard && !room.connected) {
+        DesktopLobbyBoard(online, joining, room.busy, name, code, address, listed, rooms,
+            loadingRooms, roomListFailed, canEnterRoom, canSubmit,
+            if (!online && network.denied) "Для сетевой игры нужен доступ к локальной сети." else room.status,
+            onMode = { mode = if (it) NetworkMode.INTERNET else NetworkMode.WIFI },
+            onName = editName, onCode = { code = it.filter(Char::isDigit).take(6) },
+            onAddress = { address = it.take(15) }, onListed = { if (!room.busy) listed = it },
+            onRefresh = { refresh++ }, onRoom = enterListedRoom, onGetReady = { joining = it },
+            onSubmit = submit, onBack = onBack,
+            relayField = if (online && defaultRelayEndpoint.isBlank()) ({
+                OutlinedTextField(endpoint, { endpoint = it.take(270) }, label = { Text("Адрес сервера") },
+                    enabled = !room.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }) else null,
+        ) {
+            LanAvatarPicker(savedAvatar, avatar, enabled = !room.busy) { value ->
+                preferences.put(mapOf("crop" to value))
+                savedAvatar = value
+            }
+        }
+        return
+    }
+
+    val classicRoom: @Composable () -> Unit = {
     MenuPage(if (room.connected) "Сетевая комната" else "Сетевая игра", onBack,
-        scroll = !room.connected, footer = {
+        scroll = !room.connected, embedded = desktopBoard && room.connected, footer = {
             if (room.connected && room.hosting) {
                 if (room.paused) Text(room.status, color = AppColors.accent)
                 else if (room.names.size < 2) Text("Позови игрока или добавь бота.", color = AppColors.textMuted)
@@ -95,19 +138,7 @@ internal fun LanLobby(
                 Text("Ждём, когда ведущий начнёт игру.")
             } else {
                 if (room.status.isNotEmpty()) Text(room.status, color = AppColors.textMuted)
-                PotionButton(onClick = {
-                    if (joining) {
-                        if (online) room.joinOnline(endpoint, code, name, avatar)
-                        else network.request { room.join(address, code, name, avatar) }
-                    } else {
-                        if (online) room.hostOnline(endpoint, name, avatar, listed)
-                        else network.request { room.host(name, avatar) }
-                    }
-                }, enabled = canEnterRoom && if (joining) {
-                    code.length == 6 && (if (online) endpoint else address).isNotBlank()
-                } else {
-                    !online || endpoint.isNotBlank()
-                }, modifier = Modifier.fillMaxWidth()) {
+                PotionButton(onClick = submit, enabled = canSubmit, modifier = Modifier.fillMaxWidth()) {
                     Text(if (joining) "Подключиться" else "Создать комнату")
                 }
             }
@@ -198,10 +229,7 @@ internal fun LanLobby(
                 }
             }
             MenuPanel("Игрок") {
-                OutlinedTextField(name, {
-                    name = it.take(20)
-                    namePreferences.put(mapOf("name" to name))
-                }, label = { Text("Твоё имя") }, enabled = !room.busy,
+                OutlinedTextField(name, editName, label = { Text("Твоё имя") }, enabled = !room.busy,
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 LanAvatarPicker(savedAvatar, avatar, enabled = !room.busy) { value ->
                     preferences.put(mapOf("crop" to value))
@@ -225,10 +253,7 @@ internal fun LanLobby(
                         else -> "Выбери комнату, чтобы подключиться."
                     }, color = AppColors.textMuted)
                     rooms.forEach { entry ->
-                        PotionOutlinedButton(onClick = {
-                            code = entry.code
-                            room.joinOnline(endpoint, entry.code, name, avatar)
-                        }, enabled = canEnterRoom, modifier = Modifier.fillMaxWidth()) {
+                        PotionOutlinedButton(onClick = { enterListedRoom(entry) }, enabled = canEnterRoom, modifier = Modifier.fillMaxWidth()) {
                             Text("${entry.title} · ${entry.players}/${entry.capacity}",
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -245,4 +270,10 @@ internal fun LanLobby(
         }
         if (!online && network.denied) Text("Для сетевой игры разреши доступ к локальной сети в настройках Android.")
     }
+    }
+    if (desktopBoard && room.connected) {
+        val ownRoom = if (room.hosting) PinnedLobbyRoom(room.roomCode, room.names.size, online && listed) else null
+        DesktopJoinedBoard(ownRoom, rooms, online, onBack, classicRoom)
+    } else classicRoom()
+
 }

@@ -1,6 +1,8 @@
 package com.example.potionsanddungeons
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
@@ -28,6 +30,9 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -129,8 +134,15 @@ val CARD_DESCRIPTIONS: Map<CardId, String> = mapOf(
     CardId.CHOICE_SPEED to "Получи постоянную скорость или сними один отрицательный эффект. Встречается в кастомной партии с зельями на выбор."
 )
 
+internal val LocalReplayPrologue = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
-internal fun GameApp(session: GameSession, windowInsets: Modifier = Modifier) {
+internal fun GameApp(
+    session: GameSession,
+    windowInsets: Modifier = Modifier,
+    prologue: (@Composable () -> Unit)? = null,
+    replayPrologue: (() -> Unit)? = null,
+) {
     val updates = rememberUpdateController()
     val personalFont = rememberPersonalFont()
     LaunchedEffect(updates) { updates.check() }
@@ -156,7 +168,13 @@ internal fun GameApp(session: GameSession, windowInsets: Modifier = Modifier) {
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = AppColors.screenBg) {
             Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(AppColors.screenBg, Color(0xFF21192B), AppColors.screenBg)) ).then(windowInsets)) {
-                CompositionLocalProvider(LocalUpdates provides updates, LocalPersonalFont provides personalFont) { RootScreen(session) }
+                CompositionLocalProvider(
+                    LocalUpdates provides updates,
+                    LocalPersonalFont provides personalFont,
+                    LocalReplayPrologue provides replayPrologue,
+                ) {
+                    if (prologue != null) prologue() else RootScreen(session)
+                }
             }
         }
     }
@@ -244,6 +262,19 @@ private fun RootScreen(session: GameSession) = with(session) {
     val preferences = rememberGamePreferences("avatars")
     var avatars by remember { mutableStateOf(preferences.values()) }
     var showAvatars by rememberSaveable { mutableStateOf(false) }
+    var awakened by rememberSaveable { mutableStateOf(false) }
+    val eyes = remember { Animatable(if (awakened || showAvatars) 1f else 0f) }
+    val ascent = animateFloatAsState(if (showAvatars) 1f else 0f,
+        tween(durationMillis = if (showAvatars) 1120 else 810, easing = FastOutSlowInEasing), label = "Menu camera")
+    var showCustomCards by rememberSaveable { mutableStateOf(false) }
+    val scene = remember(eyes, ascent) { MenuMotion(eyes.asState(), ascent) }
+    LaunchedEffect(eyes) {
+        if (eyes.value < 1f) {
+            delay(110)
+            eyes.animateTo(1f, tween(durationMillis = 1050, easing = FastOutSlowInEasing))
+            awakened = true
+        }
+    }
     val layoutPreferences = rememberGamePreferences("board_layouts")
     var layouts by remember(layoutPreferences) {
         val saved = layoutPreferences.values()["layouts"]
@@ -256,13 +287,16 @@ private fun RootScreen(session: GameSession) = with(session) {
         mutableStateOf(restored.orEmpty())
     }
     var showLayouts by rememberSaveable { mutableStateOf(false) }
-    if (showLayouts) {
+    val layoutWorkshop: @Composable (() -> Unit) -> Unit = { close ->
         BoardLayoutsScreen(layouts, onChange = { updated ->
             val encoded = org.json.JSONArray()
             updated.forEach { encoded.put(it.toJson()) }
             layoutPreferences.put(mapOf("layouts" to encoded.toString()))
             layouts = updated
-        }) { showLayouts = false }
+        }, onBack = close)
+    }
+    if (!usesDesktopMenu && showLayouts) {
+        layoutWorkshop { showLayouts = false }
         return@with
     }
     val cardsPreferences = rememberGamePreferences("custom_cards")
@@ -270,12 +304,14 @@ private fun RootScreen(session: GameSession) = with(session) {
         val saved = cardsPreferences.values()["cards"]
         mutableStateOf(saved?.let { runCatching { readCustomCards(org.json.JSONArray(it)) }.getOrNull() }.orEmpty())
     }
-    var showCustomCards by rememberSaveable { mutableStateOf(false) }
-    if (showCustomCards) {
+    val workshop: @Composable (() -> Unit) -> Unit = { close ->
         CustomCardsScreen(customCards, onChange = { cards ->
             cardsPreferences.put(mapOf("cards" to cards.toJson().toString()))
             customCards = cards
-        }) { showCustomCards = false }
+        }, onBack = close)
+    }
+    if (!usesDesktopMenu && showCustomCards) {
+        workshop { showCustomCards = false }
         return@with
     }
     val dicePreferences = rememberGamePreferences("dice_colors")
@@ -290,12 +326,22 @@ private fun RootScreen(session: GameSession) = with(session) {
             dice["rainbowD6"].toBoolean()
         ))
     }
-    CompositionLocalProvider(LocalAvatars provides avatars, LocalDiceColors provides diceColors, LocalGameSession provides session) {
+    val settings: @Composable (() -> Unit) -> Unit = { close ->
+        AvatarSettings(onDismiss = close, colors = diceColors, onColorsChanged = {
+            diceColors = it
+            dicePreferences.put(mapOf("d4" to it.d4.toArgb(), "d6" to it.d6.toArgb(),
+                "rainbowD4" to it.rainbowD4, "rainbowD6" to it.rainbowD6))
+        }) { key, uri ->
+            avatars = avatars.toMutableMap().apply { if (uri == null) remove(key) else put(key, uri) }
+            preferences.put(mapOf(key to uri))
+        }
+    }
+    CompositionLocalProvider(LocalAvatars provides avatars, LocalDiceColors provides diceColors, LocalGameSession provides session, LocalMenuMotion provides scene) {
     if (!showAvatars) {
     val lesson = tutorialEngine
     val sandbox = sandboxEngine
     val room = lanRoom
-    if (room != null) {
+    if (room != null && (!usesDesktopMenu || room.engine != null)) {
         val onlineGame = room.engine
         if (onlineGame == null) {
             BackHandler { closeLanRoom() }
@@ -303,7 +349,11 @@ private fun RootScreen(session: GameSession) = with(session) {
         } else {
             BackHandler { closeLanRoom() }
             key(onlineGame) {
-                GameScreen(onlineGame, onRestart = ::closeLanRoom, onOpenSettings = ::closeLanRoom, lan = room)
+                if (!supportsMovementKeys && usesDesktopMenu) {
+                    CompositionLocalProvider(LocalDesktopMatchArt provides true) {
+                        GameScreen(onlineGame, onRestart = ::closeLanRoom, onOpenSettings = ::closeLanRoom, lan = room)
+                    }
+                } else GameScreen(onlineGame, onRestart = ::closeLanRoom, onOpenSettings = ::closeLanRoom, lan = room)
             }
         }
     } else if (sandbox != null) {
@@ -329,29 +379,55 @@ private fun RootScreen(session: GameSession) = with(session) {
             onOpenLayouts = { showLayouts = true },
             onOpenCustomCards = { showCustomCards = true },
             onOpenAppearance = { showAvatars = true },
+            cinematicDestination = { destination, camera, close ->
+                when (destination) {
+                    MenuScene.PREPARATION -> Unit // The form belongs to SetupScreen.
+                    MenuScene.BOOK -> DesktopPotionBook(arrival = camera, onDismiss = close)
+                    MenuScene.ALCHEMY -> DesktopCellarScene { workshop(close) }
+                    MenuScene.SETTINGS -> DesktopSkyScene { settings(close) }
+                    MenuScene.CARTOGRAPHY -> layoutWorkshop(close)
+                    MenuScene.TUTORIAL -> {
+                        var guideMatch by remember { mutableStateOf(newEyeLesson()) }
+                        BackHandler { close() }
+                        CompositionLocalProvider(LocalDesktopMatchArt provides true) {
+                            key(guideMatch) {
+                                GameScreen(guideMatch, onRestart = { guideMatch = newEyeLesson() },
+                                    onOpenSettings = close, desktopLessonReady = camera.value >= .985f)
+                            }
+                        }
+                    }
+                    MenuScene.LOBBY -> {
+                        // Keep the outgoing scene drawn while the shared soft transition finishes.
+                        val firstRoom = remember { room }
+                        val lobby = room ?: firstRoom
+                        if (lobby != null) {
+                            val leave = { closeLanRoom(); close() }
+                            BackHandler { leave() }
+                            LanLobby(lobby, customCards, layouts, presetLibrary, onBack = leave, desktopBoard = true)
+                        }
+                    }
+                }
+            },
             onStart = { names, bots, rules -> startMatch(names, bots, dlcEnabled, rules) }
         )
     } else {
         engine?.let { currentEngine ->
             key(currentEngine) {
-                GameScreen(
-                    currentEngine,
-                    onRestart = {
-                        startMatch(lastNames, botSlots, activeDlc, activeCustomRules, repeatDaily = true)
-                    },
-                    onOpenSettings = { gameStarted = false }
-                )
+                CompositionLocalProvider(LocalDesktopMatchArt provides usesDesktopMenu) {
+                    GameScreen(
+                        currentEngine,
+                        onRestart = {
+                            startMatch(lastNames, botSlots, activeDlc, activeCustomRules, repeatDaily = true)
+                        },
+                        onOpenSettings = { gameStarted = false }
+                    )
+                }
             }
         }
     }
     }
-    if (showAvatars) AvatarSettings(onDismiss = { showAvatars = false }, colors = diceColors, onColorsChanged = {
-        diceColors = it
-        dicePreferences.put(mapOf("d4" to it.d4.toArgb(), "d6" to it.d6.toArgb(),
-            "rainbowD4" to it.rainbowD4, "rainbowD6" to it.rainbowD6))
-    }) { key, uri ->
-        avatars = avatars.toMutableMap().apply { if (uri == null) remove(key) else put(key, uri) }
-        preferences.put(mapOf(key to uri))
+    if (showAvatars) StarSettingsScene(onDismiss = { showAvatars = false }) {
+        settings { showAvatars = false }
     }
     }
 }
@@ -373,6 +449,7 @@ internal fun SetupScreen(
     onOpenLayouts: () -> Unit,
     onOpenCustomCards: () -> Unit,
     onOpenAppearance: () -> Unit,
+    cinematicDestination: @Composable (MenuScene, State<Float>, () -> Unit) -> Unit,
     onStart: (List<String>, Set<Int>, CustomRules) -> Unit
 ) {
     var showRules by rememberSaveable { mutableStateOf(false) }
@@ -390,6 +467,7 @@ internal fun SetupScreen(
     val layout = boardOptions.layout
     val solo = customParty && bossDuel
     var showCatalog by remember { mutableStateOf(false) }
+    var cinematicScene by rememberSaveable { mutableStateOf<MenuScene?>(null) }
     val version = appVersion()
     var versionTaps by remember { mutableIntStateOf(0) }
     LaunchedEffect(versionTaps) {
@@ -398,7 +476,7 @@ internal fun SetupScreen(
             versionTaps = 0
         }
     }
-    BackHandler(enabled = setupPage > 0 || onResume != null) {
+    BackHandler(enabled = cinematicScene == null && (setupPage > 0 || onResume != null)) {
         if (setupPage > 0) setupPage-- else onResume?.invoke()
     }
     var playerCount by rememberSaveable { mutableIntStateOf(initialNames.size.coerceIn(2, MAX_PLAYERS)) }
@@ -417,7 +495,67 @@ internal fun SetupScreen(
     }
 
 
-    if (showCatalog) {
+    val participants = if (solo) 1 else playerCount
+    val rules = if (customParty) {
+        CustomRules(choicePotions, breakableDoors && layout == null, cardTrading && !solo, solo, daily, boardOptions)
+    } else CustomRules(board = boardOptions)
+    val deckProblem = boardOptions.deckProblem(dlcEnabled, rules.choicePotions, solo)
+    val startParty = {
+        if (deckProblem == null) {
+            val finalNames = (0 until participants).map { i -> names[i].ifBlank { "Игрок " + (i + 1) } }
+            val bots = if (solo) emptySet() else (playerCount - botCount until playerCount).toSet()
+            onStart(finalNames, bots, rules)
+        }
+    }
+    val changeCount: (Int) -> Unit = { count ->
+        playerCount = count
+        botCount = botCount.coerceAtMost(count - 1)
+    }
+    val changeName: (Int, String) -> Unit = { index, value ->
+        names = names.toMutableList().apply { this[index] = value }
+        namePreferences.put(mapOf(index.toString() to value))
+    }
+    val deckEditor: @Composable () -> Unit = {
+        DeckEditorScreen(boardOptions, customCards, dlcEnabled, choices = rules.choicePotions, duel = solo,
+            onApply = { boardOptions = it; showDeckEditor = false }, onBack = { showDeckEditor = false },
+            handleBack = !usesDesktopMenu)
+    }
+    val partyRuleControls: @Composable () -> Unit = {
+        MenuPanel("Поле и колода") {
+            BoardOptionsEditor(boardOptions, customCards, layouts) { boardOptions = it }
+            HorizontalDivider(color = AppColors.boardBg)
+            CustomRuleSwitch("Дополнительные зелья (DLC)", dlcEnabled, onDlcToggle)
+            PotionOutlinedButton(onClick = { showDeckEditor = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (boardOptions.deckRecipe == null) "Настроить колоду" else "Изменить колоду")
+            }
+        }
+        MenuPanel("Режим партии") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !customParty, onClick = { customParty = false }, label = { Text("Обычная") })
+                FilterChip(selected = customParty, onClick = { customParty = true }, label = { Text("Кастомная") })
+            }
+            if (customParty) {
+                CustomRuleSwitch("Дуэль с боссом", bossDuel) { bossDuel = it }
+                CustomRuleSwitch("Зелья с выбором", choicePotions) { choicePotions = it }
+                if (layout == null) CustomRuleSwitch("Разрушаемые двери", breakableDoors) { breakableDoors = it }
+                if (!solo) CustomRuleSwitch("Обмен картами", cardTrading) { cardTrading = it }
+                CustomRuleSwitch("Партия дня", daily) { daily = it }
+            }
+        }
+        PartyPresetControls(presetLibrary, dlcEnabled, rules, onApply = { preset ->
+            val saved = preset.rules
+            boardOptions = saved.board
+            onDlcToggle(preset.dlc)
+            customParty = saved != CustomRules(board = saved.board)
+            choicePotions = saved.choicePotions
+            breakableDoors = saved.breakableDoors
+            cardTrading = saved.cardTrading
+            bossDuel = saved.bossDuel
+            daily = saved.daily
+        })
+    }
+
+    if (showCatalog && !usesDesktopMenu) {
         CardCatalogScreen { showCatalog = false }
         return
     }
@@ -425,41 +563,53 @@ internal fun SetupScreen(
         RulesScreen { showRules = false }
         return
     }
-    if (showDeckEditor) {
-        DeckEditorScreen(boardOptions, customCards, dlcEnabled, choices = customParty && choicePotions, duel = solo,
-            onApply = { boardOptions = it; showDeckEditor = false }, onBack = { showDeckEditor = false })
+    if (showDeckEditor && !usesDesktopMenu) {
+        deckEditor()
         return
     }
 
     if (setupPage == 0) {
-        HomeMenu(
-            version = version,
-            onVersion = {
-                versionTaps++
-                if (versionTaps == 7) {
-                    versionTaps = 0
-                    onOpenCardSandbox()
-                }
-            },
-            onResume = onResume,
-            onNewGame = { setupPage = 1 },
-            onNetwork = onOpenLan,
-            onTutorial = onTutorial,
-            onRules = { showRules = true },
-            onCatalog = { showCatalog = true },
-            onLayouts = onOpenLayouts,
-            onCards = onOpenCustomCards,
-            onAppearance = onOpenAppearance
-        )
+        val home: @Composable () -> Unit = {
+            HomeMenu(
+                version = version,
+                onVersion = {
+                    versionTaps++
+                    if (versionTaps == 7) {
+                        versionTaps = 0
+                        onOpenCardSandbox()
+                    }
+                },
+                onResume = onResume,
+                onNewGame = { if (usesDesktopMenu) cinematicScene = MenuScene.PREPARATION else setupPage = 1 },
+                onNetwork = {
+                    onOpenLan()
+                    if (usesDesktopMenu) cinematicScene = MenuScene.LOBBY
+                },
+                onTutorial = onTutorial,
+                onRules = { if (usesDesktopMenu) cinematicScene = MenuScene.TUTORIAL else showRules = true },
+                onCatalog = { if (usesDesktopMenu) cinematicScene = MenuScene.BOOK else showCatalog = true },
+                onLayouts = { if (usesDesktopMenu) cinematicScene = MenuScene.CARTOGRAPHY else onOpenLayouts() },
+                onCards = { if (usesDesktopMenu) cinematicScene = MenuScene.ALCHEMY else onOpenCustomCards() },
+                onAppearance = { if (usesDesktopMenu) cinematicScene = MenuScene.SETTINGS else onOpenAppearance() }
+            )
+        }
+        if (usesDesktopMenu) MenuSceneJourney(cinematicScene, onDismiss = { cinematicScene = null },
+            home = home) { destination, camera, close ->
+            if (destination == MenuScene.PREPARATION) {
+                DesktopPartyTable(boardOptions, rules, dlcEnabled, participants, botCount, names, deckProblem,
+                    savedLayouts = layouts,
+                    onSize = { boardOptions = boardOptions.copy(size = it, layout = null) },
+                    onLayout = { boardOptions = boardOptions.copy(size = it.size, layout = it) },
+                    onCount = changeCount, onBotCount = { botCount = it }, onName = changeName,
+                    onStart = startParty, onBack = { showDeckEditor = false; close() },
+                    editingDeck = showDeckEditor, onDeckBack = { showDeckEditor = false },
+                    advancedContent = partyRuleControls, deckContent = deckEditor)
+            } else cinematicDestination(destination, camera, close)
+        } else home()
         return
     }
 
-    val participants = if (solo) 1 else playerCount
     val starting = setupPage == 2
-    val rules = if (customParty) {
-        CustomRules(choicePotions, breakableDoors && layout == null, cardTrading && !solo, solo, daily, boardOptions)
-    } else CustomRules(board = boardOptions)
-    val deckProblem = boardOptions.deckProblem(dlcEnabled, rules.choicePotions, solo)
     MenuPage(if (starting) "Игроки" else "Новая игра", onBack = { setupPage-- }, footer = {
         if (starting) {
             BoardRulesSummary(boardOptions, dlcEnabled, choices = rules.choicePotions, duel = solo, extra = buildList {
@@ -475,9 +625,7 @@ internal fun SetupScreen(
             if (!starting) {
                 setupPage = 2
             } else {
-                val finalNames = (0 until participants).map { i -> names[i].ifBlank { "Игрок " + (i + 1) } }
-                val bots = if (solo) emptySet() else (playerCount - botCount until playerCount).toSet()
-                onStart(finalNames, bots, rules)
+                startParty()
             }
         }, enabled = deckProblem == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(if (starting) "Начать игру" else "Далее · игроки")
@@ -489,10 +637,7 @@ internal fun SetupScreen(
                     Text("Сколько игроков?", fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         (2..MAX_PLAYERS).forEach { count ->
-                            FilterChip(selected = playerCount == count, onClick = {
-                                playerCount = count
-                                botCount = botCount.coerceAtMost(count - 1)
-                            }, label = { Text("$count") })
+                            FilterChip(selected = playerCount == count, onClick = { changeCount(count) }, label = { Text("$count") })
                         }
                     }
                     Text("Боты", fontWeight = FontWeight.Bold)
@@ -509,10 +654,7 @@ internal fun SetupScreen(
                         Box(Modifier.size(14.dp).background(playerPalette[index], CircleShape))
                         OutlinedTextField(
                             value = names[index],
-                            onValueChange = { value ->
-                                names = names.toMutableList().apply { this[index] = value }
-                                namePreferences.put(mapOf(index.toString() to value))
-                            },
+                            onValueChange = { value -> changeName(index, value) },
                             label = { Text((if (isBot) "Имя бота " else "Имя игрока ") + (index + 1)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -521,38 +663,7 @@ internal fun SetupScreen(
                 }
             }
         } else {
-            MenuPanel("Поле и колода") {
-                BoardOptionsEditor(boardOptions, customCards, layouts) { boardOptions = it }
-                HorizontalDivider(color = AppColors.boardBg)
-                CustomRuleSwitch("Дополнительные зелья (DLC)", dlcEnabled, onDlcToggle)
-                PotionOutlinedButton(onClick = { showDeckEditor = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (boardOptions.deckRecipe == null) "Настроить колоду" else "Изменить колоду")
-                }
-            }
-            MenuPanel("Режим партии") {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !customParty, onClick = { customParty = false }, label = { Text("Обычная") })
-                    FilterChip(selected = customParty, onClick = { customParty = true }, label = { Text("Кастомная") })
-                }
-                if (customParty) {
-                    CustomRuleSwitch("Дуэль с боссом", bossDuel) { bossDuel = it }
-                    CustomRuleSwitch("Зелья с выбором", choicePotions) { choicePotions = it }
-                    if (layout == null) CustomRuleSwitch("Разрушаемые двери", breakableDoors) { breakableDoors = it }
-                    if (!solo) CustomRuleSwitch("Обмен картами", cardTrading) { cardTrading = it }
-                    CustomRuleSwitch("Партия дня", daily) { daily = it }
-                }
-            }
-            PartyPresetControls(presetLibrary, dlcEnabled, rules, onApply = { preset ->
-                val saved = preset.rules
-                boardOptions = saved.board
-                onDlcToggle(preset.dlc)
-                customParty = saved != CustomRules(board = saved.board)
-                choicePotions = saved.choicePotions
-                breakableDoors = saved.breakableDoors
-                cardTrading = saved.cardTrading
-                bossDuel = saved.bossDuel
-                daily = saved.daily
-            })
+            partyRuleControls()
         }
     }
 
@@ -578,7 +689,8 @@ private fun matchActions(engine: GameEngine): (MatchAction, Int, Int) -> Int {
 @Composable
 internal fun GameScreen(
     engine: GameEngine, onRestart: () -> Unit, onOpenSettings: () -> Unit,
-    cardSandbox: Boolean = false, lan: LanRoom? = null, playtest: Boolean = false
+    cardSandbox: Boolean = false, lan: LanRoom? = null, playtest: Boolean = false,
+    desktopLessonReady: Boolean? = null,
 ) {
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(Unit) { entrance.animateTo(1f, tween(400)) }
@@ -618,9 +730,32 @@ internal fun GameScreen(
         return
     }
 
+    val chapter = engine.chapterObjective
+    var introLine by remember(engine) { mutableIntStateOf(0) }
+    var discoveryLine by remember(engine) { mutableIntStateOf(0) }
+    var endingLine by remember(engine) { mutableIntStateOf(0) }
+    val sceneMayStart = !diceVisible && !engine.hasPendingAction && attackPreview == null &&
+        showInventoryFor == null && playerDetails == null && !showRules && !showLog && !showGameMenu && !confirmRestart
+    val ending = if (chapter?.outcome == ChapterResult.ESCAPED) FirstDescentStory.escaped else FirstDescentStory.lost
+    val storyBeat = if (chapter != null && sceneMayStart) when {
+        introLine < FirstDescentStory.opening.size -> FirstDescentStory.opening[introLine] to { introLine++ }
+        chapter.firstFind && discoveryLine < FirstDescentStory.discovery.size ->
+            FirstDescentStory.discovery[discoveryLine] to { discoveryLine++ }
+        chapter.outcome != ChapterResult.IN_PROGRESS && endingLine < ending.size -> ending[endingLine] to { endingLine++ }
+        else -> null
+    } else null
+    BackHandler(chapter != null && sceneMayStart) {
+        if (storyBeat == null) showGameMenu = true
+    }
     val perform = matchActions(engine)
-    val localInput = lan?.canAct ?: true
-    val driveGame = lan == null
+    val localInput = (lan?.canAct ?: true) && storyBeat == null
+    val eyeLesson = desktopLessonReady != null
+    val driveGame = lan == null && desktopLessonReady != false && storyBeat == null
+    val eyeSpots = remember(engine, eyeLesson) { if (eyeLesson) EyeSpots() else null }
+    var lessonOrigin by remember { mutableStateOf(Offset.Zero) }
+    var briefed by remember(engine) { mutableStateOf(false) }
+    var dangerSeen by remember(engine) { mutableStateOf(false) }
+    var stunSeen by remember(engine) { mutableStateOf(false) }
     val lanRoll = lan?.lastRoll
     LaunchedEffect(lanRoll) {
         if (lanRoll != null) {
@@ -670,16 +805,35 @@ internal fun GameScreen(
         }
     }
 
-    val tutorialFinished = engine.tutorial && engine.bossMoveTrigger >= 2 && !engine.awaitingBossMove
+    val tutorialFinished = if (eyeLesson) engine.eyeLessonEnded
+        else engine.tutorial && engine.bossMoveTrigger >= 2 && !engine.awaitingBossMove
+    val eyeCurtain = remember(engine) { Animatable(0f) }
+    val eyeCurtainVisible by remember(eyeCurtain) { derivedStateOf { eyeCurtain.value > 0f } }
+    val eyeFinaleStaged = eyeLesson && (engine.eyeLessonFinalePending || eyeCurtainVisible)
+    val eyeCurtainAmount = remember(eyeCurtain) { derivedStateOf { eyeCurtain.value } }
+    val baseCue = if (eyeLesson) eyeCue(engine, diceVisible, attackPreview != null) else null
+    val lessonCue = baseCue?.let { presentedEyeCue(it, briefed, dangerSeen, stunSeen,
+        showInventoryFor != null, eyeSpots?.bounds?.containsKey(EyeMark.PLAN) == true) }
+    val lessonAdvance: (() -> Unit)? = when (lessonCue) {
+        EyeCue.WELCOME -> { { briefed = true } }
+        EyeCue.DANGER -> { { dangerSeen = true } }
+        EyeCue.STUN -> { { stunSeen = true } }
+        EyeCue.POTION -> { { if (engine.cardReveal != null) perform(MatchAction.POTION, 0, 0) } }
+        else -> null
+    }
+    val lessonCells = if (lessonCue == null) emptySet() else eyeCells(engine, lessonCue)
+    val lessonMoveFilter = lessonCells.takeIf { lessonCue == EyeCue.ESCAPE }
+    val lessonGuidanceVisible = eyeLesson && desktopLessonReady == true && !showRules &&
+        !showGameMenu && !showLog && !confirmRestart && playerDetails == null
     val botTurn = engine.turnOrder.getOrNull(engine.currentTurnIndex)?.isBot == true
     MovementKeyHandler { direction ->
-        if (diceVisible || lan?.canAct == false || attackPreview != null || showInventoryFor != null || playerDetails != null ||
+        if (storyBeat != null || desktopLessonReady == false || lessonAdvance != null || eyeFinaleStaged || (eyeLesson && tutorialFinished) || diceVisible || lan?.canAct == false || attackPreview != null || showInventoryFor != null || playerDetails != null ||
             showGameMenu || showLog || showRules || confirmRestart
         ) {
             false
         } else {
             val target = engine.directionalMoveTarget(direction)
-            if (target != null) {
+            if (target != null && (lessonMoveFilter == null || target in lessonMoveFilter)) {
                 perform(MatchAction.CELL, target.row, target.col)
                 true
             } else false
@@ -699,6 +853,14 @@ internal fun GameScreen(
 
     LaunchedEffect(engine, engine.bossMoveTrigger, engine.cardReveal, diceVisible, engine.d4Rolls.size, driveGame) {
         if (driveGame && engine.awaitingBossMove && engine.cardReveal == null && !diceVisible && engine.d4Rolls.isEmpty()) {
+            if (eyeLesson && engine.eyeLessonFinalePending) {
+                delay(1850)
+                eyeCurtain.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+                perform(MatchAction.BOSS, 0, 0)
+                delay(210)
+                eyeCurtain.animateTo(0f, tween(920, easing = FastOutSlowInEasing))
+                return@LaunchedEffect
+            }
             delay(1000)
             while (perform(MatchAction.BOSS, 0, 0) == 1) {
                 if (engine.d4Rolls.isNotEmpty()) break
@@ -713,129 +875,197 @@ internal fun GameScreen(
     val stepPreview = hoveredCell?.takeIf { !diceVisible && localInput && attackPreview == null }
         ?.let(engine::previewStep)
 
-    MatchTableLayout(
-        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = entrance.value }.padding(horizontal = 12.dp, vertical = 8.dp),
-        header = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TurnGuide(engine, lan, diceVisible, stepPreview, Modifier.weight(1f))
-                if (playtest) {
-                    PotionOutlinedButton(onClick = onOpenSettings) { Text("В редактор") }
-                } else {
-                    PotionOutlinedButton(onClick = { showGameMenu = true }, enabled = !diceVisible) { Text("Меню") }
-                }
-            }
-            if (cardSandbox) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PotionButton(enabled = !diceVisible && attackPreview == null && engine.canTestCard,
-                        onClick = { showSandboxCards = true }) { Text("Выдать карту") }
-                    PotionOutlinedButton(onClick = onRestart) { Text("Сбросить полигон") }
-                }
-            }
-        },
-        board = {
-            BoardView(engine, attackPreview, inputEnabled = !diceVisible && localInput,
-                onlineAvatars = lan?.avatars, onHover = { cell, hovered ->
-                    if (hovered) hoveredCell = cell else if (hoveredCell == cell) hoveredCell = null
-                })
-            if (diceVisible) key(diceStage) { DiceRollOverlay(diceResult, diceCaption, diceSides) }
-            if (!diceVisible && lan?.paused != true && engine.d4Rolls.isNotEmpty()) {
-                key(engine.d4Sequence) {
-                    D4RollOverlay(engine.d4Rolls.first()) {
-                        if (driveGame) perform(MatchAction.D4, 0, 0)
+    val blockingChoice = engine.cardReveal != null || engine.pendingChoice != null ||
+        engine.d4Rolls.isNotEmpty() || engine.tradePartners.isNotEmpty()
+    val desktopHand = LocalDesktopMatchArt.current
+    val handBlocked = blockingChoice || diceVisible || engine.awaitingBossMove || engine.gameOver ||
+        attackPreview != null || showGameMenu || showLog || showRules || confirmRestart
+    val visibleHand = showInventoryFor?.takeIf { desktopHand && mayShowDesktopHand(it, handOwner, handBlocked) }
+    LaunchedEffect(desktopHand, handOwner, handBlocked) {
+        if (desktopHand && !mayShowDesktopHand(showInventoryFor, handOwner, handBlocked)) showInventoryFor = null
+    }
+
+    CompositionLocalProvider(LocalEyeSpots provides eyeSpots,
+        LocalDesktopMatchArt provides (LocalDesktopMatchArt.current || cardSandbox || playtest)) {
+        Box(Modifier.fillMaxSize().then(if (eyeLesson) Modifier.onGloballyPositioned { lessonOrigin = it.positionInRoot() } else Modifier)) {
+            MatchTableLayout(
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = entrance.value }.padding(horizontal = 12.dp, vertical = 8.dp),
+                header = {
+                    chapter?.let {
+                        val goal = when {
+                            it.outcome == ChapterResult.ESCAPED -> "Застёжка вынесена"
+                            it.outcome == ChapterResult.LOST -> "Никто не вышел"
+                            it.carrier != null -> "${it.carrier?.name} несёт застёжку к выходу"
+                            else -> "Забрать застёжку и вернуться к выходу"
+                        }
+                        Text("ГЛАВА I / ПЕРВЫЙ СПУСК    ·    $goal", fontSize = 13.sp,
+                            color = Color(0xFF9CDFD0), fontWeight = FontWeight.Bold)
                     }
-                }
-            }
-        },
-        roster = { detailed ->
-            MatchRoster(engine, lan?.avatars, detailed) { player ->
-                if (!diceVisible && attackPreview == null) {
-                    if (engine.pendingChoice is PendingChoice.ChoosePlayer) {
-                        if (localInput && !botTurn) perform(MatchAction.PLAYER, engine.players.indexOf(player), 0)
-                    } else {
-                        playerDetails = player
-                    }
-                }
-            }
-        },
-        controls = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (lan != null && !lan.hosting && !lan.connected) {
-                    PotionOutlinedButton(onClick = lan::reconnect, enabled = !lan.busy) { Text("Переподключиться") }
-                }
-                val preview = attackPreview
-                when {
-                    preview != null -> {
-                        val (player, card) = preview
-                        Text(card.displayName(), fontWeight = FontWeight.Bold)
-                        Text(
-                            if (card == CardId.ATTACK) "Золотым отмечены соседние клетки с целями."
-                            else "Направление определит д4 по номерам стен: 1 ↑  2 →  3 ↓  4 ←.",
-                            color = AppColors.textMuted, fontSize = AppFonts.hint
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PotionButton(enabled = localInput && engine.canPlayActiveCard(player, card), onClick = {
-                                attackPreview = null
-                                perform(MatchAction.CARD, engine.players.indexOf(player), card.ordinal)
-                            }) { Text("Сыграть карту") }
-                            PotionOutlinedButton(onClick = { attackPreview = null }) { Text("Отмена") }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TurnGuide(engine, lan, diceVisible, stepPreview, Modifier.weight(1f), aiming = attackPreview != null, eyeLesson = eyeLesson)
+                        if (playtest) {
+                            PotionOutlinedButton(onClick = onOpenSettings) { Text("В редактор") }
+                        } else {
+                            PotionOutlinedButton(onClick = { showGameMenu = true }, enabled = !diceVisible && !eyeFinaleStaged) { Text("Меню") }
                         }
                     }
-                    tutorialFinished -> PotionButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
-                        Text("Завершить обучение")
+                    if (cardSandbox) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PotionButton(enabled = !diceVisible && attackPreview == null && engine.canTestCard,
+                                onClick = { showSandboxCards = true }) { Text("Выдать карту") }
+                            PotionOutlinedButton(onClick = onRestart) { Text("Сбросить полигон") }
+                        }
                     }
-                    engine.gameOver -> {
-                        PotionButton(onClick = { showRecap = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Разбор партии")
-                        }
-                        PotionOutlinedButton(onClick = onRestart, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (lan == null) "Новая игра" else "Покинуть комнату")
-                        }
-                        if (lan?.hosting == true) {
-                            PotionButton(onClick = lan::rematch, enabled = lan.canRematch, modifier = Modifier.fillMaxWidth()) {
-                                Text("Играть снова")
+                },
+                showDesktopLegend = LocalDesktopMatchArt.current,
+                board = {
+                    BoardView(engine, attackPreview, inputEnabled = !diceVisible && localInput && visibleHand == null && (!eyeLesson || !tutorialFinished && desktopLessonReady == true && lessonAdvance == null),
+                        onlineAvatars = lan?.avatars, lessonAllowedCells = lessonMoveFilter, lessonMarkedCells = lessonCells, onHover = { cell, hovered ->
+                            if (hovered) hoveredCell = cell else if (hoveredCell == cell) hoveredCell = null
+                        })
+                    if (diceVisible) key(diceStage) { DiceRollOverlay(diceResult, diceCaption, diceSides) }
+                    if (!diceVisible && lan?.paused != true && engine.d4Rolls.isNotEmpty()) {
+                        key(engine.d4Sequence) {
+                            D4RollOverlay(engine.d4Rolls.first()) {
+                                if (driveGame) perform(MatchAction.D4, 0, 0)
                             }
                         }
                     }
-                    else -> {
-                        if (localInput && !botTurn && engine.pendingSteps == 0 && !engine.hasPendingAction &&
-                            !engine.awaitingBossMove && !engine.awaitingRollDecision &&
-                            (engine.mustSkipCurrentTurn() || !engine.canMoveAsKnight())) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) {
-                                    DiceButton(engine, diceVisible ||
-                                        engine.tutorial && engine.bossMoveTrigger == 1 && !engine.attackCardPlayed) {
-                                        rollWithAnimation()
+                },
+                roster = { detailed ->
+                    MatchRoster(engine, lan?.avatars, detailed) { player ->
+                        if (!diceVisible && attackPreview == null) {
+                            if (engine.pendingChoice is PendingChoice.ChoosePlayer) {
+                                if (localInput && !botTurn) perform(MatchAction.PLAYER, engine.players.indexOf(player), 0)
+                            } else {
+                                playerDetails = player
+                            }
+                        }
+                    }
+                },
+                controls = {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (lan != null && !lan.hosting && !lan.connected) {
+                            PotionOutlinedButton(onClick = lan::reconnect, enabled = !lan.busy) { Text("Переподключиться") }
+                        }
+                        val preview = attackPreview
+                        when {
+                            preview != null -> {
+                                val (player, card) = preview
+                                Text(card.displayName(), fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (card == CardId.ATTACK) "Золотым отмечены соседние клетки с целями."
+                                    else "Направление определит д4 по номерам стен: 1 ↑  2 →  3 ↓  4 ←.",
+                                    color = AppColors.textMuted, fontSize = AppFonts.hint
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PotionButton(enabled = localInput && engine.canPlayActiveCard(player, card), onClick = {
+                                        attackPreview = null
+                                        perform(MatchAction.CARD, engine.players.indexOf(player), card.ordinal)
+                                    }, modifier = eyeSpot(if (lessonCue == EyeCue.CONFIRM) EyeMark.CONFIRM else null)) { Text("Сыграть карту") }
+                                    PotionOutlinedButton(onClick = { attackPreview = null }) { Text("Отмена") }
+                                }
+                            }
+                            tutorialFinished -> PotionButton(onClick = onOpenSettings, enabled = !eyeFinaleStaged,
+                                modifier = Modifier.fillMaxWidth().then(eyeSpot(if (eyeLesson) EyeMark.FINISH else null))) {
+                                Text(if (eyeLesson) "Вернуться к двери" else "Завершить обучение")
+                            }
+                            engine.gameOver && chapter != null -> {
+                                Text(if (chapter.outcome == ChapterResult.ESCAPED) "Глава пройдена" else "Отряд не вернулся",
+                                    fontWeight = FontWeight.Bold, color = AppColors.accent)
+                                PotionButton(onClick = onRestart) { Text("Повторить главу") }
+                                PotionTextButton(onClick = onOpenSettings) { Text("К двери") }
+                            }
+                            engine.gameOver && desktopHand -> desktopFinale(engine)?.let {
+                                DesktopFinalePanel(it, onRecap = { showRecap = true }, onNewGame = onRestart)
+                            }
+                            engine.gameOver -> {
+                                PotionButton(onClick = { showRecap = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Разбор партии")
+                                }
+                                PotionOutlinedButton(onClick = onRestart, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (lan == null) "Новая игра" else "Покинуть комнату")
+                                }
+                                if (lan?.hosting == true) {
+                                    PotionButton(onClick = lan::rematch, enabled = lan.canRematch, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Играть снова")
+                                    }
+                                }
+                            }
+                            else -> {
+                                if (localInput && !botTurn && engine.pendingSteps == 0 && !engine.hasPendingAction &&
+                                    !engine.awaitingBossMove && !engine.awaitingRollDecision &&
+                                    (engine.mustSkipCurrentTurn() || !engine.canMoveAsKnight())) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.weight(1f)) {
+                                            val needsTutorialCard = engine.tutorial && engine.bossMoveTrigger == 1 && !engine.attackCardPlayed
+                                            DiceButton(engine, diceVisible || needsTutorialCard,
+                                                enabled = !eyeLesson || lessonAdvance == null && desktopLessonReady == true,
+                                                modifier = eyeSpot(if (lessonCue == EyeCue.ROLL || lessonCue == EyeCue.ROLL_AWAY) EyeMark.ROLL else null),
+                                                disabledHint = if (eyeLesson && needsTutorialCard) "Сначала сыграй «Атаку»" else null) {
+                                                rollWithAnimation()
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!eyeLesson && localInput && !diceVisible && engine.canReroll && !botTurn) {
+                                    PotionOutlinedButton(onClick = { rollWithAnimation(reroll = true) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Перебросить кубик")
+                                    }
+                                }
+                                if (localInput && !diceVisible && engine.awaitingRollDecision) {
+                                    PotionTextButton(onClick = { perform(MatchAction.ACCEPT, 0, 0) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Оставить бросок (" + engine.lastDiceRoll + ")")
+                                    }
+                                }
+                                if (handOwner != null && !diceVisible && !engine.hasPendingAction) {
+                                    PotionOutlinedButton(onClick = { showInventoryFor = handOwner },
+                                        enabled = (!desktopHand || !handBlocked) && (!eyeLesson || lessonAdvance == null),
+                                        modifier = eyeSpot(if (lessonCue == EyeCue.HAND) EyeMark.HAND else null)) {
+                                        Text("Рука · " + handOwner.activeCards.size)
                                     }
                                 }
                             }
                         }
-                        if (localInput && !diceVisible && engine.canReroll && !botTurn) {
-                            PotionOutlinedButton(onClick = { rollWithAnimation(reroll = true) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Перебросить кубик")
-                            }
-                        }
-                        if (localInput && !diceVisible && engine.awaitingRollDecision) {
-                            PotionTextButton(onClick = { perform(MatchAction.ACCEPT, 0, 0) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Оставить бросок (" + engine.lastDiceRoll + ")")
-                            }
-                        }
-                        if (handOwner != null && !diceVisible && !engine.hasPendingAction) {
-                            PotionOutlinedButton(onClick = { showInventoryFor = handOwner }) {
-                                Text("Рука · " + handOwner.activeCards.size)
-                            }
+                        if (eyeLesson) {
+                            PotionTextButton(onClick = { showRules = true }, enabled = !diceVisible && !eyeFinaleStaged) { Text("Полные правила") }
                         }
                     }
                 }
+            )
+            visibleHand?.let { player ->
+                DesktopHandTray(engine, player, onDismiss = { showInventoryFor = null }) { card ->
+                    if (mayShowDesktopHand(player, handOwner, handBlocked) &&
+                        engine.activeCardUnavailableReason(player, card) == null) {
+                        showInventoryFor = null
+                        if (ActiveCardResolver.allowsMovementAfterUse(card)) attackPreview = player to card
+                        else perform(MatchAction.CARD, engine.players.indexOf(player), card.ordinal)
+                    }
+                }
             }
+            if (lessonGuidanceVisible && lessonCue != null) {
+                val mark = when (lessonCue) {
+                    EyeCue.ROLL, EyeCue.ROLL_AWAY -> EyeMark.ROLL
+                    EyeCue.HAND -> EyeMark.HAND
+                    EyeCue.PICK_CARD -> EyeMark.ATTACK
+                    EyeCue.PLAN_CARD -> EyeMark.PLAN
+                    EyeCue.CONFIRM -> EyeMark.CONFIRM
+                    EyeCue.STUN -> EyeMark.BOSS_STATUS
+                    EyeCue.DONE -> EyeMark.FINISH
+                    else -> null
+                }
+                EyeGuide(lessonCue, if (mark == null) lessonCells else setOf(mark), lessonOrigin, lessonAdvance)
+            }
+            if (eyeLesson) EyeLessonCurtain(eyeCurtainAmount)
+            storyBeat?.let { (line, next) -> CampaignDialogue(line) { next(); Unit } }
         }
-    )
+    }
 
-    val blockingChoice = engine.cardReveal != null || engine.pendingChoice != null ||
-        engine.d4Rolls.isNotEmpty() || engine.tradePartners.isNotEmpty()
     LaunchedEffect(blockingChoice) { if (blockingChoice) playerDetails = null }
     playerDetails?.takeUnless { blockingChoice }?.let { player ->
         val maySeeHand = !player.isBot && player.activeCards.isNotEmpty() &&
+            (!desktopHand || !handBlocked && handOwner === player) &&
             (lan == null || engine.players.getOrNull(lan.seat) === player)
         MatchPlayerSheet(player, onDismiss = { playerDetails = null },
             onOpenHand = if (maySeeHand) ({
@@ -845,7 +1075,7 @@ internal fun GameScreen(
     }
 
     LaunchedEffect(blockingChoice) { if (blockingChoice) showInventoryFor = null }
-    showInventoryFor?.takeUnless { blockingChoice }?.let { player ->
+    showInventoryFor?.takeUnless { desktopHand || blockingChoice }?.let { player ->
         InventoryDialog(engine, player, onDismiss = { showInventoryFor = null },
             networkBlock = if (!localInput) (if (lan?.paused == true) lan.status else "Дождись своей очереди.") else null,
             onPreview = { card ->
@@ -901,7 +1131,7 @@ internal fun GameScreen(
             perform(MatchAction.TRADE, engine.players.indexOf(partner), (offered.ordinal shl 16) or requested.ordinal)
         }
     }
-    engine.cardReveal?.takeIf { localInput }?.let { event ->
+    engine.cardReveal?.takeIf { localInput && !eyeLesson }?.let { event ->
         if (event.bot && event.choiceReward != null) {
             LaunchedEffect(event) {
                 delay(500)
@@ -965,7 +1195,10 @@ private fun TradeDialog(
 }
 
 @Composable
-private fun TurnGuide(engine: GameEngine, lan: LanRoom?, rolling: Boolean, preview: StepPreview?, modifier: Modifier = Modifier) {
+private fun TurnGuide(
+    engine: GameEngine, lan: LanRoom?, rolling: Boolean, preview: StepPreview?,
+    modifier: Modifier = Modifier, aiming: Boolean = false, eyeLesson: Boolean = false,
+) {
     val current = engine.turnOrder.getOrNull(engine.currentTurnIndex)
     val seat = lan?.let { engine.players.getOrNull(it.seat) }
     val heading = when {
@@ -1009,6 +1242,40 @@ private fun TurnGuide(engine: GameEngine, lan: LanRoom?, rolling: Boolean, previ
         engine.duelExit != null && engine.duelKeys.isEmpty() -> "Все ключи собраны · закончи движение на выходе"
         engine.duelExit != null -> "Ключи: ${3 - engine.duelKeys.size}/3"
         else -> null
+    }
+    if (LocalDesktopMatchArt.current) {
+        if (eyeLesson && engine.eyeLessonEnded) {
+            DesktopTurnPlaque("Вылазка окончена", "Обучение пройдено", null, Color(0xFFF0958C), null, modifier)
+            return
+        }
+        desktopFinale(engine)?.let { finale ->
+            DesktopTurnPlaque(finale.kind.heading, finale.caption, null, finale.kind.ink, null, modifier)
+            return
+        }
+        val playerIndex = current?.let(engine.players::indexOf) ?: -1
+        val hue = if (engine.awaitingBossMove) Color(0xFFEF9389)
+            else playerPalette.getOrNull(playerIndex) ?: AppColors.accent
+        val guide = if (eyeLesson) {
+            if (engine.eyeLessonFinalePending) "Подземелье смыкается"
+            else "Учебная партия · раунд ${(engine.bossMoveTrigger + if (engine.awaitingBossMove) 0 else 1).coerceIn(1, 2)} из 2"
+        } else if (aiming) "Направление и цели отмечены золотом" else
+            instruction?.takeIf { it.isNotBlank() } ?: when {
+                engine.gameOver -> "Партия завершена"
+                rolling || engine.d4Rolls.isNotEmpty() -> "Кубик ещё в движении"
+                engine.awaitingBossMove -> "Следи за красной зоной"
+                current?.isBot == true -> "Бот делает ход"
+                engine.awaitingRollDecision -> "Оставь бросок или перебрось кубик"
+                showSteps -> "Выбери отмеченную клетку мышью или WASD"
+                else -> "Брось кубик, чтобы начать движение"
+            }
+        val upgrade = if (!engine.bossUpgradesEnabled || engine.gameOver) null else {
+            val next = engine.nextBossUpgrade
+            val round = engine.nextBossUpgradeRound
+            if (next == null || round == null) "Босс получил оба усиления"
+            else "${next.label} · ходов босса до усиления: ${round - engine.completedBossRounds}"
+        }
+        DesktopTurnPlaque(heading, guide, engine.pendingSteps.takeIf { showSteps }, hue, upgrade, modifier)
+        return
     }
     val shape = RoundedCornerShape(14.dp)
     val marker = when {
@@ -1080,13 +1347,14 @@ private fun RulesDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun DiceButton(engine: GameEngine, isRolling: Boolean, onRoll: () -> Unit) {
+private fun DiceButton(engine: GameEngine, isRolling: Boolean, modifier: Modifier = Modifier, disabledHint: String? = null,
+    enabled: Boolean = true, onRoll: () -> Unit) {
 
     val current = engine.turnOrder.getOrNull(engine.currentTurnIndex)
     val mustSkip = engine.mustSkipCurrentTurn()
     val isKnightTurn = current?.effects?.has(CardId.HORSE) == true && engine.pendingSteps == 0 && !mustSkip
     val isKnightMove = isKnightTurn && engine.canMoveAsKnight()
-    val canRoll = !engine.gameOver && engine.pendingSteps == 0 && engine.turnOrder.isNotEmpty() &&
+    val canRoll = enabled && !engine.gameOver && engine.pendingSteps == 0 && engine.turnOrder.isNotEmpty() &&
             !isRolling && !isKnightMove && !engine.awaitingBossMove && !engine.hasPendingAction
 
     Column {
@@ -1102,10 +1370,10 @@ private fun DiceButton(engine: GameEngine, isRolling: Boolean, onRoll: () -> Uni
                 disabledContainerColor = AppColors.panelBg,
                 disabledContentColor = AppColors.textMuted
             ),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().then(modifier)
         ) {
             Text(
-                text = when {
+                text = disabledHint ?: when {
                     engine.gameOver -> "Игра окончена"
                     engine.awaitingBossMove -> "Ход босса..."
                     engine.pendingCuckoldSteps > 0 -> "Управление боссом"
@@ -1155,10 +1423,13 @@ private val boardFrameInset = 8.dp
 @Composable
 internal fun BoardView(
     engine: GameEngine, attackPreview: Pair<Player, CardId>? = null, inputEnabled: Boolean = true,
-    onlineAvatars: Map<Int, LanAvatar>? = null, onHover: (Cell, Boolean) -> Unit = { _, _ -> }
+    onlineAvatars: Map<Int, LanAvatar>? = null, lessonAllowedCells: Set<Cell>? = null,
+    lessonMarkedCells: Set<Cell> = emptySet(), onHover: (Cell, Boolean) -> Unit = { _, _ -> }
 ) {
+    val desktopArt = LocalDesktopMatchArt.current
     val perform = matchActions(engine)
-    val attackZone = engine.bossAttackZoneCells()
+    val finale = if (desktopArt && engine.chapterObjective == null) desktopFinale(engine) else null
+    val attackZone = if (finale != null) emptySet() else engine.bossAttackZoneCells()
     val previewCells = attackPreview?.let { (player, card) ->
         if (card == CardId.ATTACK) {
             engine.occupiedAttackTargets(player).toSet()
@@ -1173,12 +1444,20 @@ internal fun BoardView(
         }
     }.orEmpty()
 
+    val showGlow = desktopArt && finale == null && (previewCells.isNotEmpty() ||
+        inputEnabled && attackPreview == null && (0 until engine.boardSize).any { r ->
+            (0 until engine.boardSize).any { c -> engine.isSelectableBoardCell(Cell(r, c)) }
+        })
+    val glow = if (showGlow) rememberBoardGlow() else null
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val available = (minOf(maxWidth, maxHeight) - boardMargin * 2).coerceAtLeast(0.dp)
         val size = engine.boardSize
         val density = LocalDensity.current
-        val inset = with(density) { boardFrameInset.roundToPx().toDp() }
-        val gap = with(density) { cellGap.roundToPx().toDp() }
+        val inset = with(density) {
+            (if (desktopArt) (available * .039f).coerceIn(12.dp, 26.dp) else boardFrameInset).roundToPx().toDp()
+        }
+        val gap = with(density) { (if (desktopArt) 3.dp else cellGap).roundToPx().toDp() }
         val step = with(density) {
             ((available.roundToPx() - 2 * inset.roundToPx() + gap.roundToPx()).coerceAtLeast(0) / size).toDp()
         }
@@ -1186,24 +1465,30 @@ internal fun BoardView(
         val boardSize = (step * (size - 1) + cellSize + inset * 2).coerceAtMost(available)
         val mid = size / 2
 
-        val frame = RoundedCornerShape(18.dp)
+        val frame = RoundedCornerShape(if (desktopArt) 12.dp else 18.dp)
+        val frameColors = if (desktopArt) listOf(Color(0xFF483237), Color(0xFF221823))
+            else listOf(AppColors.raised, AppColors.screenBg)
         Box(
             modifier = Modifier
                 .size(boardSize)
                 .shadow(14.dp, frame)
-                .background(Brush.radialGradient(listOf(AppColors.raised, AppColors.screenBg)), frame)
-                .border(1.dp, AppColors.wallNumber.copy(alpha = 0.22f), frame)
+                .background(Brush.radialGradient(frameColors), frame)
+                .border(1.dp, if (desktopArt) Color(0xFF826454) else AppColors.wallNumber.copy(alpha = 0.22f), frame)
+                .then(if (desktopArt) Modifier.clip(frame).desktopDungeonFrame(inset) else Modifier)
                 .padding(inset)
         ) {
             for (r in 0 until size) {
                 for (c in 0 until size) {
                     val cell = Cell(r, c)
                     if (!engine.isBoardCell(cell)) continue
-                    val selectable = inputEnabled && attackPreview == null && engine.isSelectableBoardCell(cell)
+                    val selectable = inputEnabled && finale == null && attackPreview == null &&
+                        (lessonAllowedCells == null || cell in lessonAllowedCells) && engine.isSelectableBoardCell(cell)
                     val dangerous = cell in attackZone
                     val door = cell in engine.doors
                     val duelKey = cell in engine.duelKeys
                     val duelExit = cell == engine.duelExit
+                    val chapterClasp = cell == engine.chapterObjective?.ground
+                    val chapterExit = cell == engine.chapterObjective?.exit
                     val potion = engine.potions.firstOrNull { it.position == cell }
                     val shape = RoundedCornerShape(6.dp)
                     val stepPreview = if (selectable) engine.previewStep(cell) else null
@@ -1219,36 +1504,45 @@ internal fun BoardView(
                         }
                         Modifier.hoverable(source)
                     } else Modifier
+                    val cue = matchCellCue(selectable, engine.pendingChoice != null || stepPreview?.picksPotion == true,
+                        finale == null && cell in previewCells)
                     val tileColor by animateColorAsState(
                         when {
                             door -> Color(0xFF674B32)
                             dangerous -> AppColors.bossAttackZone
-                            selectable -> Color(0xFF30584F)
+                            desktopArt && cue == MatchCellCue.TARGET -> Color(0xFF493A32)
+                            selectable -> if (desktopArt) Color(0xFF253A39) else Color(0xFF30584F)
+                            desktopArt -> if ((r + c) % 2 == 0) Color(0xFF423B4B) else Color(0xFF383340)
                             (r + c) % 2 == 0 -> AppColors.cellBg
                             else -> AppColors.boardBg
                         },
                         tween(240)
                     )
+                    val paint = if (desktopArt) Modifier.desktopMatchTile(cell, size, tileColor, cue, dangerous, glow) else
+                        Modifier.background(Brush.verticalGradient(listOf(
+                            androidx.compose.ui.graphics.lerp(tileColor, Color.White, 0.045f),
+                            androidx.compose.ui.graphics.lerp(tileColor, Color.Black, 0.14f)
+                        )), shape).then(when {
+                            cell in previewCells -> Modifier.border(2.dp, AppColors.cellHighlight, shape)
+                            selectable -> Modifier.border(2.dp, outline, shape)
+                            else -> Modifier.border(1.dp, Color.White.copy(alpha = 0.07f), shape)
+                        })
                     Box(
                         modifier = Modifier
                             .offset(x = step * c, y = step * r)
                             .size(cellSize)
                             .then(hoverModifier)
-                            .background(Brush.verticalGradient(listOf(
-                                androidx.compose.ui.graphics.lerp(tileColor, Color.White, 0.045f),
-                                androidx.compose.ui.graphics.lerp(tileColor, Color.Black, 0.14f)
-                            )), shape)
-                            .then(when {
-                                cell in previewCells -> Modifier.border(2.dp, AppColors.cellHighlight, shape)
-                                selectable -> Modifier.border(2.dp, outline, shape)
-                                else -> Modifier.border(1.dp, Color.White.copy(alpha = 0.07f), shape)
-                            })
+                            .then(paint)
+                            .then(eyeSpot(cell.takeIf { it in lessonMarkedCells }))
                             .semantics {
                                 contentDescription = buildString {
                                     append("Ряд ${r + 1}, столбец ${c + 1}")
+                                    if (desktopArt && cue == MatchCellCue.WALK) append(", доступный ход")
+                                    if (desktopArt && cue == MatchCellCue.TARGET) append(", цель")
                                     if (door) append(", закрытая дверь")
                                     if (duelKey) append(", ключ")
-                                    if (duelExit) append(", выход")
+                                    if (duelExit || chapterExit) append(", выход")
+                                    if (chapterClasp) append(", бирюзовая застёжка")
                                     if (dangerous) append(", зона атаки")
                                     if (risky) append(", босс может достать в конце раунда")
                                     if (stepPreview?.endsMovement == true) append(", движение закончится")
@@ -1264,6 +1558,10 @@ internal fun BoardView(
                         if (duelKey || duelExit) {
                             Text(if (duelKey) "🔑" else "🚩", modifier = Modifier.align(Alignment.BottomStart))
                         }
+                        if (chapterClasp || chapterExit) {
+                            Text(if (chapterClasp) "◆" else "⇧", color = if (chapterClasp) Color(0xFF7FE0CF) else Color(0xFFEFCA92),
+                                fontSize = 21.sp, modifier = Modifier.align(Alignment.BottomStart).padding(start = 3.dp))
+                        }
                         if (risky) Text("!", color = Color(0xFFFFA5A5), fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp))
                         if (stepPreview?.endsMovement == true) {
@@ -1275,17 +1573,32 @@ internal fun BoardView(
                 }
             }
 
-            Box(modifier = Modifier.offset(x = step * mid, y = 0.dp).size(cellSize), contentAlignment = Alignment.TopCenter) {
-                Text("1", color = AppColors.wallNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
-            }
-            Box(modifier = Modifier.offset(x = step * mid, y = step * (size - 1)).size(cellSize), contentAlignment = Alignment.BottomCenter) {
-                Text("3", color = AppColors.wallNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 2.dp))
-            }
-            Box(modifier = Modifier.offset(x = 0.dp, y = step * mid).size(cellSize), contentAlignment = Alignment.CenterStart) {
-                Text("4", color = AppColors.wallNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp))
-            }
-            Box(modifier = Modifier.offset(x = step * (size - 1), y = step * mid).size(cellSize), contentAlignment = Alignment.CenterEnd) {
-                Text("2", color = AppColors.wallNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 2.dp))
+            if (desktopArt) {
+                val middle = step * mid
+                val outer = step * (size - 1) + cellSize
+                val number: @Composable (String, Modifier) -> Unit = { text, placement ->
+                    Box(placement, contentAlignment = Alignment.Center) {
+                        Text(text, color = Color(0xFFF2CE9C), fontSize = (inset.value * .60f).coerceIn(8f, 13f).sp,
+                            fontWeight = FontWeight.Bold)
+                    }
+                }
+                number("1", Modifier.offset(x = middle, y = -inset).size(cellSize, inset))
+                number("3", Modifier.offset(x = middle, y = outer).size(cellSize, inset))
+                number("4", Modifier.offset(x = -inset, y = middle).size(inset, cellSize))
+                number("2", Modifier.offset(x = outer, y = middle).size(inset, cellSize))
+            } else {
+                Box(modifier = Modifier.offset(x = step * mid, y = 0.dp).size(cellSize), contentAlignment = Alignment.TopCenter) {
+                    Text("1", color = AppColors.wallNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
+                }
+                Box(modifier = Modifier.offset(x = step * mid, y = step * (size - 1)).size(cellSize), contentAlignment = Alignment.BottomCenter) {
+                    Text("3", color = AppColors.wallNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 2.dp))
+                }
+                Box(modifier = Modifier.offset(x = 0.dp, y = step * mid).size(cellSize), contentAlignment = Alignment.CenterStart) {
+                    Text("4", color = AppColors.wallNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp))
+                }
+                Box(modifier = Modifier.offset(x = step * (size - 1), y = step * mid).size(cellSize), contentAlignment = Alignment.CenterEnd) {
+                    Text("2", color = AppColors.wallNumber, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 2.dp))
+                }
             }
 
             engine.bananaPeels.forEach { cell ->
@@ -1304,7 +1617,8 @@ internal fun BoardView(
             livingPlayers.forEach { player ->
                 val idx = engine.players.indexOf(player)
                 val color = playerPalette[idx % playerPalette.size]
-                val isCurrent = engine.turnOrder.getOrNull(engine.currentTurnIndex) == player && !engine.gameOver
+                val isCurrent = engine.turnOrder.getOrNull(engine.currentTurnIndex) == player && !engine.gameOver &&
+                    (!desktopArt || !engine.awaitingBossMove)
                 val cellPlayers = playersByCell.getValue(player.position)
                 key(player) {
                     PlayerView(player, color, isCurrent, step, cellSize,
@@ -1326,6 +1640,11 @@ internal fun BoardView(
                     }
                 }
             }
+            if (finale != null) {
+                FinaleFieldLight(finale.survivor?.position, inset, step, cellSize,
+                    Modifier.offset(x = -inset, y = -inset)
+                        .wrapContentSize(Alignment.TopStart, unbounded = true).size(boardSize))
+            }
         }
     }
 }
@@ -1337,6 +1656,7 @@ internal fun PlayerView(
     player: Player, color: Color, isCurrent: Boolean, step: androidx.compose.ui.unit.Dp,
     cellSize: androidx.compose.ui.unit.Dp, avatarKey: String?, onlineAvatar: LanAvatar?, slot: Int, occupants: Int
 ) {
+    val desktopArt = LocalDesktopMatchArt.current
     val animX by animateDpAsState(targetValue = step * player.position.col, animationSpec = tween(300))
     val animY by animateDpAsState(targetValue = step * player.position.row, animationSpec = tween(300))
     val columns = when (occupants) {
@@ -1345,29 +1665,34 @@ internal fun PlayerView(
         else -> 3
     }
     val slotSize = cellSize / columns
-    val tokenSize = minOf(52.dp, slotSize * 0.90f)
+    val tokenSize = if (desktopArt) minOf(63.dp, slotSize * .96f) else minOf(52.dp, slotSize * .90f)
     Box(modifier = Modifier.offset {
         IntOffset((animX + slotSize * (slot % columns)).roundToPx(), (animY + slotSize * (slot / columns)).roundToPx())
     }.size(slotSize), contentAlignment = Alignment.Center) {
 
-        Box(
-            modifier = Modifier
-                .size(tokenSize)
-                .background(color, shape = CircleShape)
-                .then(
-                    if (isCurrent) Modifier.border(if (occupants == 1) 2.dp else 1.dp, AppColors.textPrimary, shape = CircleShape)
-                    else Modifier
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(player.name.first().toString(), color = AppColors.darkTextOnAccent,
-                fontSize = minOf(16f, tokenSize.value * 0.64f).sp, fontWeight = FontWeight.Bold)
-            avatarKey?.let { AvatarImage(it, Modifier.fillMaxSize()) }
-            onlineAvatar?.let { LanAvatarImage(it, Modifier.fillMaxSize()) }
-        }
-        if (player.stunnedTurns > 0) {
-            Text("💫", fontSize = if (occupants == 1) 13.sp else 8.sp,
-                modifier = Modifier.offset(y = if (occupants == 1) (-20).dp else (tokenSize * -0.32f)))
+        if (desktopArt) {
+            DungeonAdventurer(color, isCurrent, player.stunnedTurns > 0, Modifier.size(tokenSize))
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(tokenSize)
+                    .background(color, shape = CircleShape)
+                    .then(
+                        if (isCurrent) Modifier.border(if (occupants == 1) 2.dp else 1.dp,
+                            AppColors.textPrimary, shape = CircleShape)
+                        else Modifier
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(player.name.first().toString(), color = AppColors.darkTextOnAccent,
+                    fontSize = minOf(16f, tokenSize.value * 0.64f).sp, fontWeight = FontWeight.Bold)
+                avatarKey?.let { AvatarImage(it, Modifier.fillMaxSize()) }
+                onlineAvatar?.let { LanAvatarImage(it, Modifier.fillMaxSize()) }
+            }
+            if (player.stunnedTurns > 0) {
+                Text("💫", fontSize = if (occupants == 1) 13.sp else 8.sp,
+                    modifier = Modifier.offset(y = if (occupants == 1) (-20).dp else (tokenSize * -0.32f)))
+            }
         }
     }
 }
@@ -1378,12 +1703,16 @@ fun BossView(boss: BossUnit, step: androidx.compose.ui.unit.Dp, cellSize: androi
     val animY by animateDpAsState(targetValue = step * boss.position.row, animationSpec = tween(400))
     Box(modifier = Modifier.offset { IntOffset(animX.roundToPx(), animY.roundToPx()) }.size(cellSize), contentAlignment = Alignment.Center) {
 
-        Box(
-            modifier = Modifier.size(minOf(56.dp, cellSize * 0.95f)).background(Color(0xFF4A1620), shape = CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(if (boss.stunnedTurns > 0) "💤" else "👹", fontSize = 19.sp)
-            AvatarImage("boss", Modifier.fillMaxSize())
+        if (LocalDesktopMatchArt.current) {
+            DungeonGuardian(boss.stunnedTurns > 0, Modifier.size(minOf(71.dp, cellSize * .96f)))
+        } else {
+            Box(
+                modifier = Modifier.size(minOf(56.dp, cellSize * 0.95f)).background(Color(0xFF4A1620), shape = CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (boss.stunnedTurns > 0) "💤" else "👹", fontSize = 19.sp)
+                AvatarImage("boss", Modifier.fillMaxSize())
+            }
         }
     }
 }
@@ -1487,6 +1816,10 @@ fun InventoryDialog(
 
 @Composable
 fun CardCatalogScreen(onSelectCard: ((CardId) -> Unit)? = null, pickupOnly: Boolean = false, onDismiss: () -> Unit) {
+    if (usesDesktopMenu && onSelectCard == null && !pickupOnly) {
+        DesktopPotionBook(onDismiss = onDismiss)
+        return
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var deckFilter by rememberSaveable { mutableStateOf<DeckSource?>(null) }
     val matchingCards = CardId.entries.filter { card ->

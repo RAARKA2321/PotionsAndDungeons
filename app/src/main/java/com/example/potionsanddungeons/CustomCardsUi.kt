@@ -96,7 +96,9 @@ internal fun BoardOptionsEditor(
 
 @Composable
 internal fun CustomCardsScreen(cards: List<CustomCard>, onChange: (List<CustomCard>) -> Unit, onBack: () -> Unit) {
-    var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    var editing by rememberSaveable { mutableStateOf<Int?>(
+        if (usesDesktopMenu && cards.size < CustomCard.MAX_CARDS) -1 else null
+    ) }
     var name by rememberSaveable { mutableStateOf("") }
     var flavor by rememberSaveable { mutableStateOf("") }
     var effects by rememberSaveable(stateSaver = listSaver<List<CardId>, String>(
@@ -124,6 +126,40 @@ internal fun CustomCardsScreen(cards: List<CustomCard>, onChange: (List<CustomCa
         key(engine) {
             GameScreen(engine, onRestart = ::startTest, onOpenSettings = back, cardSandbox = true, playtest = true)
         }
+        return
+    }
+
+    if (usesDesktopMenu) {
+        val index = editing
+        val duplicate = cards.withIndex().any { it.index != index && it.value.name.equals(name.trim(), ignoreCase = true) }
+        var savedNotice by rememberSaveable { mutableStateOf(false) }
+        BackHandler(onBack = onBack)
+        DesktopPotionWorkshop(cards, index, effects, name, flavor, duplicate, savedNotice,
+            onBack = onBack,
+            onOpen = { savedNotice = false; edit(it) },
+            onName = { name = it.take(CustomCard.MAX_NAME); savedNotice = false },
+            onFlavor = { flavor = it.take(CustomCard.MAX_FLAVOR); savedNotice = false },
+            onEffects = { effects = it; savedNotice = false },
+            onTest = ::startTest,
+            onSave = {
+                if (index != null && name.isNotBlank() && effects.isNotEmpty() && !duplicate) {
+                    val card = CustomCard(name.trim(), effects, flavor.trim())
+                    if (index >= 0) onChange(cards.toMutableList().apply { this[index] = card })
+                    else if (cards.size < CustomCard.MAX_CARDS) {
+                        onChange(cards + card)
+                        editing = cards.size
+                    }
+                    savedNotice = true
+                }
+            },
+            onDelete = {
+                if (index != null && index >= 0) {
+                    onChange(cards.filterIndexed { i, _ -> i != index })
+                    edit(-1)
+                    savedNotice = false
+                }
+            }
+        )
         return
     }
 

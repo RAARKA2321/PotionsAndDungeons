@@ -27,6 +27,7 @@ import kotlin.math.roundToInt
 
 internal val defaultRelayEndpoint = BuildConfig.RELAY_ENDPOINT.ifBlank { PUBLIC_RELAY_ENDPOINT }
 internal const val supportsMovementKeys = false
+internal const val usesDesktopMenu = true
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
 internal fun androidPreferences(context: Context, name: String): GamePreferences {
@@ -74,7 +75,7 @@ internal fun appVersion(): String {
 internal fun rememberUpdatePlatform(): UpdatePlatform {
     val context = LocalContext.current
     return remember(context) {
-        UpdatePlatform(UpdateTarget.ANDROID, File(context.cacheDir, "updates"), true,
+        UpdatePlatform(UpdateTarget.ANDROID, File(context.cacheDir, "updates"), !BuildConfig.APPLICATION_ID.endsWith(".preview"),
             prepare = { update, file -> verifyAndroidUpdate(context, update, file) },
             install = { file ->
                 if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
@@ -243,3 +244,5 @@ internal fun loadAvatar(uri: String, maxDimension: Int): State<ImageBitmap?> {
 
 internal fun rgbToHsv(red: Int, green: Int, blue: Int): FloatArray =
     FloatArray(3).also { android.graphics.Color.RGBToHSV(red, green, blue, it) }
+
+internal const val ANDROID_PROLOGUE_VERSION = "stranger-shop-v1"

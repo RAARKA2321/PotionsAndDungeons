@@ -49,6 +49,11 @@ class GameEngine(
             !gameOver && !awaitingBossMove && !hasPendingAction
     var tutorial = false
         private set
+    private var scriptedTutorialFinale = false
+    internal val eyeLessonFinalePending: Boolean
+        get() = scriptedTutorialFinale && !gameOver && awaitingBossMove && bossMoveTrigger == 2
+    internal val eyeLessonEnded: Boolean
+        get() = scriptedTutorialFinale && gameOver && players.none { it.alive }
     var players by mutableStateOf(listOf<Player>())
     var bosses by mutableStateOf(listOf<BossUnit>())
     var potions by mutableStateOf(listOf<Potion>())
@@ -62,6 +67,7 @@ class GameEngine(
     var d4Sequence by mutableStateOf(0)
         private set
     var lastDirection by mutableStateOf<Direction?>(null)
+    internal var chapterObjective by mutableStateOf<ChapterObjective?>(null)
     var gameOver by mutableStateOf(false)
     var statusText by mutableStateOf("Настрой игроков и нажми «Начать игру»")
     val log = mutableStateListOf<String>()
@@ -240,6 +246,7 @@ class GameEngine(
 
         attackCardPlayed = false
         gameOver = false
+        chapterObjective = null
         turnCompletionPending = false
         turnStart = null
         turnRewound = false
@@ -256,9 +263,12 @@ class GameEngine(
         updateStatus()
     }
 
-    fun setupTutorial() {
+    fun setupTutorial() = setupTutorial(scriptedFinale = false)
+
+    internal fun setupTutorial(scriptedFinale: Boolean) {
         setupGame(listOf("Ты", "Напарник"), setOf(1))
         tutorial = true
+        scriptedTutorialFinale = scriptedFinale
         turnOrder = players
         bosses.single().position = Cell(2, 1)
         potions = listOf(Potion(Cell(0, 1), DeckSource.DLC, CardId.ATTACK))
@@ -606,6 +616,21 @@ class GameEngine(
         }
         checkWerewolfKill(player)
         if (checkGameEnd()) return
+        when (chapterObjective?.land(player)) {
+            ChapterLanding.FIRST_FIND -> {
+                bosses.forEach { it.stunnedTurns = maxOf(it.stunnedTurns, 1) }
+                addLog("${player.name} подбирает застёжку. Страж узнаёт её и пропускает один ход.")
+            }
+            ChapterLanding.RECOVERED -> addLog("${player.name} подбирает выпавшую застёжку")
+            ChapterLanding.ESCAPED -> {
+                recapFor(player).lastTurnCell = player.position
+                statusText = "${player.name} выносит застёжку. Глава пройдена."
+                gameOver = true
+                clearPendingActions()
+                return
+            }
+            else -> Unit
+        }
         deferredDaun = player.takeIf { it.effects.has(CardId.DAUN) }
         considerTrade = customRules.cardTrading && !customRules.bossDuel && !player.isBot
         checkPotionAt(player)
@@ -1343,14 +1368,19 @@ class GameEngine(
     private fun checkGameEnd(): Boolean {
         if (gameOver) return true
         val alive = players.filter { it.alive }
-        if (alive.size == 1 && !customRules.bossDuel) {
+        chapterObjective?.observeSurvivors(alive)
+        if (alive.size == 1 && !customRules.bossDuel && chapterObjective == null) {
             statusText = "Победитель: ${alive[0].name}!"
             gameOver = true
             clearPendingActions()
             return true
         }
         if (alive.isEmpty()) {
-            statusText = if (customRules.bossDuel) "Босс настиг тебя" else "Ничья — все игроки погибли одновременно"
+            statusText = when {
+                chapterObjective != null -> "Никто из отряда не выбрался."
+                customRules.bossDuel -> "Босс настиг тебя"
+                else -> "Ничья — все игроки погибли одновременно"
+            }
             gameOver = true
             clearPendingActions()
             return true
@@ -1534,7 +1564,17 @@ class GameEngine(
             return !gameOver && d4Rolls.isEmpty()
         }
         bossStepQueue = null
+        val endEyeLesson = eyeLessonFinalePending
         awaitingBossMove = false
+        if (endEyeLesson) {
+            // Outside ordinary combat: the dungeon seals the party in after the practice round.
+            players.filter { it.alive }.forEach { eliminate(it, EliminationCause.DungeonSeal) }
+            gameOver = true
+            statusText = "Подземелье сомкнулось. Никто не выжил."
+            addLog(statusText)
+            clearPendingActions()
+            return false
+        }
         if (bossUpgradesEnabled) completeBossRound()
         while (!turnOrder[currentTurnIndex].alive) {
             currentTurnIndex++

@@ -11,6 +11,8 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from http import HTTPStatus
 
+from reports import Reports
+
 MAX_GAME_FRAME = 2 * 1024 * 1024
 
 
@@ -204,10 +206,12 @@ async def stream_to_websocket(reader, websocket):
 async def websocket_server(bind, port):
     from websockets.asyncio.server import serve
 
+    reports = Reports()
+
     async def route(connection, request):
         if request.path == "/healthz":
             return connection.respond(HTTPStatus.OK, "OK\n")
-        if request.path != "/relay":
+        if request.path not in ("/relay", "/reports"):
             return connection.respond(HTTPStatus.NOT_FOUND, "Not found\n")
         return None
 
@@ -216,6 +220,9 @@ async def websocket_server(bind, port):
         upstream_port = relay.sockets[0].getsockname()[1]
 
         async def handle(websocket):
+            if websocket.request.path == "/reports":
+                await reports.handle(websocket)
+                return
             reader, writer = await asyncio.open_connection("127.0.0.1", upstream_port)
             try:
                 await until_disconnect(

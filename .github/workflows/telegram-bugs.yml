@@ -1,0 +1,79 @@
+name: Telegram bug reports
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.issue.body, '**Версия игры:**') &&
+       contains(github.event.issue.body, '**Платформа:**')) ||
+      contains(github.event.issue.labels.*.name, 'bug')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Deliver game report to private chat
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, time
+          from urllib import request, error
+
+          def message(event):
+              issue = event.get('issue')
+              if not issue:
+                  return '🧪 Potions and Dungeons\nПроверка связи. Уведомления о багах подключены.'
+              body = re.sub(r'<!--.*?-->', '', issue.get('body') or '', flags=re.S)
+              body = body.replace('**Версия игры:**', 'Версия игры:').replace('**Платформа:**', 'Платформа:')
+              body = re.sub(r'(?m)^### ', '', body)
+              body = re.sub(r'\n{3,}', '\n\n', body.replace('\r','')).strip()
+              head = f"🐞 Potions and Dungeons · #{issue['number']}\n{issue['html_url']}\n\n"
+              text = (issue['title'] + '\n\n' + body).strip()
+              text = re.sub(r'[\u202a-\u202e\u2066-\u2069]', '', text)
+              raw = text.encode('utf-16-le')
+              if len(raw) > 7200:
+                  text = raw[:7200].decode('utf-16-le','ignore') + '\n… Полный текст по ссылке выше.'
+              return head + text
+
+          def deliver():
+              token = os.getenv('BOT_TOKEN','').strip()
+              chat = os.getenv('CHAT_ID','').strip()
+              if not token or not chat:
+                  if os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch':
+                      sys.exit('Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Actions secrets.')
+                  print('Telegram is not configured. Skipping.')
+                  return
+              if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not re.fullmatch(r'[1-9][0-9]*',chat):
+                  sys.exit('Check bot token and private chat ID.')
+              with open(os.environ['GITHUB_EVENT_PATH'],encoding='utf-8') as stream:
+                  payload = {'chat_id':chat, 'text':message(json.load(stream)),
+                             'link_preview_options':{'is_disabled':True}}
+              req = request.Request('https://api.telegram.org/bot'+token+'/sendMessage',
+                                    data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
+              for attempt in range(3):
+                  try:
+                      with request.urlopen(req,timeout=12) as response:
+                          if json.load(response).get('ok') is True:
+                              print('Notification delivered.')
+                              return
+                      sys.exit('Telegram rejected delivery.')
+                  except error.HTTPError as exc:
+                      if attempt == 2 or exc.code not in (429,500,502,503,504):
+                          sys.exit(f'Telegram HTTP {exc.code}. Check bot permissions and chat ID.')
+                      delay = int(json.load(exc).get('parameters',{}).get('retry_after',3)) if exc.code==429 else 3
+                      if delay>20:
+                          sys.exit('Rate limited. Retry later.')
+                      time.sleep(delay)
+              sys.exit('Delivery failed.')
+
+          try:
+              deliver()
+          except Exception:
+              sys.exit('Telegram connection or response failed. Check delivery before retrying.')
+          PY

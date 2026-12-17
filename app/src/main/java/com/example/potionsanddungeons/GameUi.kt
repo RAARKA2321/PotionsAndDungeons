@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,6 +33,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -115,7 +117,7 @@ val CARD_DESCRIPTIONS: Map<CardId, String> = mapOf(
     CardId.HORSE to "Следующие 3 хода держатель перемещается конём, буквой «Г».",
     CardId.BFF to "Притягивает выбранного игрока прямо на клетку держателя.",
     CardId.DISABILITY to "Заменяет шестигранный кубик четырёхгранным. Эффект постоянный.",
-    CardId.LET_THERE_BE_LIGHT to "Раскрывает все закрытые зелья на поле.",
+    CardId.LET_THERE_BE_LIGHT to "Раскрывает все зелья. Наведи курсор или удерживай клетку с золотым ободком, чтобы узнать название.",
     CardId.CURSE to "Снимает первый положительный эффект. Если его пока нет, ждёт его появления.",
     CardId.POTION_BOX to "Кладёт зелья на соседние клетки, включая диагонали, где ещё нет зелий.",
     CardId.FREEDOM to "Навсегда разрешает боссу ходить по диагонали.",
@@ -691,6 +693,7 @@ internal fun GameScreen(
     engine: GameEngine, onRestart: () -> Unit, onOpenSettings: () -> Unit,
     cardSandbox: Boolean = false, lan: LanRoom? = null, playtest: Boolean = false,
     desktopLessonReady: Boolean? = null,
+    onCamp: (() -> Unit)? = null,
 ) {
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(Unit) { entrance.animateTo(1f, tween(400)) }
@@ -736,18 +739,76 @@ internal fun GameScreen(
     var endingLine by remember(engine) { mutableIntStateOf(0) }
     val sceneMayStart = !diceVisible && !engine.hasPendingAction && attackPreview == null &&
         showInventoryFor == null && playerDetails == null && !showRules && !showLog && !showGameMenu && !confirmRestart
-    val ending = if (chapter?.outcome == ChapterResult.ESCAPED) FirstDescentStory.escaped else FirstDescentStory.lost
+    val ladaAlive = chapter != null && engine.players[0].alive
+    val mironAlive = chapter != null && engine.players[1].alive
+    val firstChapter = chapter?.run?.stage == 0
+    var watcherLine by remember(engine) { mutableIntStateOf(0) }
+    var stepLine by remember(engine) { mutableIntStateOf(0) }
+    var returnLine by remember(engine) { mutableIntStateOf(0) }
+    val crossing = chapter?.crossing
+    val watcher = remember(ladaAlive,mironAlive,crossing) { FirstDescentStory.watcher(ladaAlive,mironAlive,crossing) }
+    val footsteps = remember(ladaAlive,mironAlive) { FirstDescentStory.footsteps(ladaAlive,mironAlive) }
+    val retreat = remember(ladaAlive,mironAlive) { FirstDescentStory.retreat(ladaAlive,mironAlive) }
+    val foundByMiron = firstChapter && chapter?.carrier === engine.players.getOrNull(1)
+    val discovery = remember(ladaAlive, mironAlive, foundByMiron, crossing) { FirstDescentStory.discovery(ladaAlive, mironAlive, foundByMiron, crossing) }
+    var coins by remember(engine) { mutableStateOf(false) }
+    var prologue by remember(engine) { mutableStateOf(firstChapter && crossing == null && engine.bossMoveTrigger == 0 && chapter?.enteredShop == false) }
+    val opening = remember(chapter) { chapter?.run?.chapterOpening().orEmpty() }
+    var guidePending by remember(engine) { mutableStateOf(chapter != null && engine.bossMoveTrigger == 0) }
+    var guideFromMenu by remember(engine) { mutableStateOf(false) }
+    val guideVisible = chapter != null && (guideFromMenu ||
+        guidePending && !prologue && introLine >= opening.size && sceneMayStart && !engine.gameOver)
+    var episodeLine by remember(engine) { mutableIntStateOf(0) }
+    var rescueLine by remember(engine) { mutableIntStateOf(0) }
+    val episode = remember(chapter, ladaAlive, mironAlive) {
+        chapter?.run?.turningPoint(ladaAlive,mironAlive).orEmpty()
+    }
+    val rescueLines = remember(chapter,ladaAlive,mironAlive) {
+        chapter?.run?.rescueScene(ladaAlive,mironAlive).orEmpty()
+    }
+    val ending = when {
+        chapter?.outcome != ChapterResult.ESCAPED -> FirstDescentStory.lost
+        chapter.run.stage == 0 -> FirstDescentStory.escaped(checkNotNull(chapter.carrier), !ladaAlive || !mironAlive)
+        else -> chapter.camp.departure(ladaAlive,mironAlive)
+    }
+    var readPage by remember(engine) { mutableStateOf(false) }
     val storyBeat = if (chapter != null && sceneMayStart) when {
-        introLine < FirstDescentStory.opening.size -> FirstDescentStory.opening[introLine] to { introLine++ }
-        chapter.firstFind && discoveryLine < FirstDescentStory.discovery.size ->
-            FirstDescentStory.discovery[discoveryLine] to { discoveryLine++ }
         chapter.outcome != ChapterResult.IN_PROGRESS && endingLine < ending.size -> ending[endingLine] to { endingLine++ }
+        chapter.outcome != ChapterResult.IN_PROGRESS -> null
+        introLine < opening.size -> opening[introLine] to { introLine++ }
+        firstChapter && chapter.enteredShop && watcherLine < watcher.size -> watcher[watcherLine] to { watcherLine++ }
+        chapter.foundPage && !readPage -> StoryLine(StorySpeaker.NARRATOR, "Страница дневника. " + chapter.scene.note) to { readPage = true }
+        chapter.rescueDone && rescueLine < rescueLines.size -> rescueLines[rescueLine] to { rescueLine++ }
+        chapter.remaining.size < chapter.scene.marks.size && episodeLine < episode.size ->
+            episode[episodeLine] to { episodeLine++ }
+        firstChapter && !chapter.firstFind && engine.bossMoveTrigger > 0 && !engine.awaitingBossMove &&
+            stepLine < footsteps.size -> footsteps[stepLine] to { stepLine++ }
+        chapter.firstFind && discoveryLine < discovery.size ->
+            discovery[discoveryLine] to { discoveryLine++ }
+        firstChapter && chapter.returning && returnLine < retreat.size -> retreat[returnLine] to { returnLine++ }
         else -> null
     } else null
+    if (lan != null && chapter?.outcome == ChapterResult.ESCAPED && endingLine >= ending.size) {
+        FireSide(chapter.camp,lan,chapter,onOpenSettings) { lan.perform(MatchAction.CAMP_VOTE,lan.seat,it) }
+        return
+    }
+    val perform = matchActions(engine)
+    if (firstChapter && guideVisible && crossing == null && engine.lastDiceRoll == 0 && chapter?.enteredShop == false) {
+        BridgeDecision(coins, lan, { route ->
+            perform(MatchAction.BRIDGE, route.ordinal, if (coins) 1 else 0)
+        }, onOpenSettings)
+        return
+    }
+    if (chapter != null && guideVisible) {
+        ChapterGuide(chapter, guideFromMenu) {
+            guideFromMenu = false
+            guidePending = false
+        }
+        return
+    }
     BackHandler(chapter != null && sceneMayStart) {
         if (storyBeat == null) showGameMenu = true
     }
-    val perform = matchActions(engine)
     val localInput = (lan?.canAct ?: true) && storyBeat == null
     val eyeLesson = desktopLessonReady != null
     val driveGame = lan == null && desktopLessonReady != false && storyBeat == null
@@ -892,13 +953,8 @@ internal fun GameScreen(
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = entrance.value }.padding(horizontal = 12.dp, vertical = 8.dp),
                 header = {
                     chapter?.let {
-                        val goal = when {
-                            it.outcome == ChapterResult.ESCAPED -> "Застёжка вынесена"
-                            it.outcome == ChapterResult.LOST -> "Никто не вышел"
-                            it.carrier != null -> "${it.carrier?.name} несёт застёжку к выходу"
-                            else -> "Забрать застёжку и вернуться к выходу"
-                        }
-                        Text("ГЛАВА I / ПЕРВЫЙ СПУСК    ·    $goal", fontSize = 13.sp,
+                        val enemy = if (firstChapter && !it.firstFind) "" else it.scene.enemy + "  ·  "
+                        Text(it.scene.title + "  ·  " + enemy + it.goal, fontSize = 13.sp,
                             color = Color(0xFF9CDFD0), fontWeight = FontWeight.Bold)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -918,6 +974,7 @@ internal fun GameScreen(
                     }
                 },
                 showDesktopLegend = LocalDesktopMatchArt.current,
+                chapter = chapter,
                 board = {
                     BoardView(engine, attackPreview, inputEnabled = !diceVisible && localInput && visibleHand == null && (!eyeLesson || !tutorialFinished && desktopLessonReady == true && lessonAdvance == null),
                         onlineAvatars = lan?.avatars, lessonAllowedCells = lessonMoveFilter, lessonMarkedCells = lessonCells, onHover = { cell, hovered ->
@@ -949,6 +1006,7 @@ internal fun GameScreen(
                             PotionOutlinedButton(onClick = lan::reconnect, enabled = !lan.busy) { Text("Переподключиться") }
                         }
                         val preview = attackPreview
+                        if (chapter != null && localInput && !handBlocked) TalentPanel(engine,perform)
                         when {
                             preview != null -> {
                                 val (player, card) = preview
@@ -973,7 +1031,11 @@ internal fun GameScreen(
                             engine.gameOver && chapter != null -> {
                                 Text(if (chapter.outcome == ChapterResult.ESCAPED) "Глава пройдена" else "Отряд не вернулся",
                                     fontWeight = FontWeight.Bold, color = AppColors.accent)
-                                PotionButton(onClick = onRestart) { Text("Повторить главу") }
+                                if (chapter.outcome == ChapterResult.ESCAPED && onCamp != null)
+                                    PotionButton(onClick = onCamp) { Text("К костру") }
+                                else if (lan == null) PotionButton(onClick = onRestart) { Text("Повторить главу") }
+                                else if (lan.hosting && chapter.outcome == ChapterResult.LOST)
+                                    PotionButton(onClick = lan::advanceDescent, enabled = lan.canRematch) { Text("Повторить главу") }
                                 PotionTextButton(onClick = onOpenSettings) { Text("К двери") }
                             }
                             engine.gameOver && desktopHand -> desktopFinale(engine)?.let {
@@ -1058,7 +1120,9 @@ internal fun GameScreen(
                 EyeGuide(lessonCue, if (mark == null) lessonCells else setOf(mark), lessonOrigin, lessonAdvance)
             }
             if (eyeLesson) EyeLessonCurtain(eyeCurtainAmount)
-            storyBeat?.let { (line, next) -> CampaignDialogue(line) { next(); Unit } }
+            if (prologue && storyBeat != null && !engine.gameOver) {
+                DescentPrelude(explore = lan == null) { coins = it; prologue = false }
+            } else storyBeat?.let { (line, next) -> CampaignDialogue(line) { next(); Unit } }
         }
     }
 
@@ -1101,7 +1165,11 @@ internal fun GameScreen(
         AlertDialog(
             onDismissRequest = { showGameMenu = false },
             title = { Text("Пауза") },
-            text = { Column {
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (chapter != null) PotionTextButton(onClick = {
+                    showGameMenu = false
+                    guideFromMenu = true
+                }) { Text("Памятка главы") }
                 PotionTextButton(onClick = { showGameMenu = false; showRules = true }) { Text("Как играть") }
                 PotionTextButton(onClick = { showGameMenu = false; showCardCatalog = true }) { Text("Справочник зелий") }
                 PotionTextButton(onClick = { showGameMenu = false; showLog = true }) { Text("Журнал партии") }
@@ -1430,6 +1498,14 @@ internal fun BoardView(
     val perform = matchActions(engine)
     val finale = if (desktopArt && engine.chapterObjective == null) desktopFinale(engine) else null
     val attackZone = if (finale != null) emptySet() else engine.bossAttackZoneCells()
+    var hoveredFlask by remember(engine) { mutableStateOf<Potion?>(null) }
+    var pressedFlask by remember(engine) { mutableStateOf<Potion?>(null) }
+    LaunchedEffect(pressedFlask) {
+        if (pressedFlask != null) {
+            delay(3000)
+            pressedFlask = null
+        }
+    }
     val previewCells = attackPreview?.let { (player, card) ->
         if (card == CardId.ATTACK) {
             engine.occupiedAttackTargets(player).toSet()
@@ -1465,6 +1541,7 @@ internal fun BoardView(
         val boardSize = (step * (size - 1) + cellSize + inset * 2).coerceAtMost(available)
         val mid = size / 2
 
+        val street = engine.chapterObjective?.run?.stage == 0
         val frame = RoundedCornerShape(if (desktopArt) 12.dp else 18.dp)
         val frameColors = if (desktopArt) listOf(Color(0xFF483237), Color(0xFF221823))
             else listOf(AppColors.raised, AppColors.screenBg)
@@ -1477,6 +1554,7 @@ internal fun BoardView(
                 .then(if (desktopArt) Modifier.clip(frame).desktopDungeonFrame(inset) else Modifier)
                 .padding(inset)
         ) {
+            if (street) DyersYard(step, cellSize, engine.chapterObjective?.crossing == Crossing.CART)
             for (r in 0 until size) {
                 for (c in 0 until size) {
                     val cell = Cell(r, c)
@@ -1487,18 +1565,31 @@ internal fun BoardView(
                     val door = cell in engine.doors
                     val duelKey = cell in engine.duelKeys
                     val duelExit = cell == engine.duelExit
-                    val chapterClasp = cell == engine.chapterObjective?.ground
+                    val mission = engine.chapterObjective
+                    val chapterClasp = mission != null && (cell == mission.ground || cell in mission.remaining)
+                    val explored = mission == null || cell in mission.explored
+                    val page = mission != null && explored && !mission.foundPage && cell == mission.scene.page
+                    val cauldron = mission?.run?.stage == 3 && !mission.brewed && cell == Cell(3,3)
+                    val rescue = cell == mission?.rescueCell
+                    val lit = mission == null || engine.players.any {
+                        it.alive && kotlin.math.abs(it.position.row-r) + kotlin.math.abs(it.position.col-c) <= 2
+                    }
                     val chapterExit = cell == engine.chapterObjective?.exit
-                    val potion = engine.potions.firstOrNull { it.position == cell }
+                    val potion = engine.potions.firstOrNull { it.position == cell && (explored || it.revealed) }
+                    val known = potion?.takeIf { it.revealed && finale == null }
                     val shape = RoundedCornerShape(6.dp)
                     val stepPreview = if (selectable) engine.previewStep(cell) else null
                     val risky = stepPreview?.risksAttack == true
                     val outline = if (engine.pendingChoice != null || stepPreview?.picksPotion == true) AppColors.cellHighlight else AppColors.moveHighlight
-                    val hoverModifier = if (supportsMovementKeys && stepPreview != null) {
+                    val hoverModifier = if (supportsMovementKeys && (stepPreview != null || known != null)) {
                         val source = remember(cell) { MutableInteractionSource() }
                         val hovered by source.collectIsHoveredAsState()
                         val updateHover by rememberUpdatedState(onHover)
-                        if (hovered) DisposableEffect(cell) {
+                        if (hovered && known != null) DisposableEffect(known, cell) {
+                            hoveredFlask = known
+                            onDispose { if (hoveredFlask === known) hoveredFlask = null }
+                        }
+                        if (hovered && stepPreview != null && LocalWindowControls.current?.options?.hints != false) DisposableEffect(cell) {
                             updateHover(cell, true)
                             onDispose { updateHover(cell, false) }
                         }
@@ -1512,6 +1603,7 @@ internal fun BoardView(
                             dangerous -> AppColors.bossAttackZone
                             desktopArt && cue == MatchCellCue.TARGET -> Color(0xFF493A32)
                             selectable -> if (desktopArt) Color(0xFF253A39) else Color(0xFF30584F)
+                            street -> streetStone(cell)
                             desktopArt -> if ((r + c) % 2 == 0) Color(0xFF423B4B) else Color(0xFF383340)
                             (r + c) % 2 == 0 -> AppColors.cellBg
                             else -> AppColors.boardBg
@@ -1542,7 +1634,10 @@ internal fun BoardView(
                                     if (door) append(", закрытая дверь")
                                     if (duelKey) append(", ключ")
                                     if (duelExit || chapterExit) append(", выход")
-                                    if (chapterClasp) append(", бирюзовая застёжка")
+                                    if (chapterClasp) append(", " + if (mission?.run?.stage == 0) mission.goal else mission?.scene?.task)
+                                    if (page) append(", страница дневника")
+                                    if (cauldron) append(", котёл")
+                                    if (rescue) append(", " + mission?.rescueHint)
                                     if (dangerous) append(", зона атаки")
                                     if (risky) append(", босс может достать в конце раунда")
                                     if (stepPreview?.endsMovement == true) append(", движение закончится")
@@ -1552,13 +1647,45 @@ internal fun BoardView(
                                     engine.players.filter { it.alive && it.position == cell }.forEach { append(", ${it.name}") }
                                 }
                             }
-                            .clickable(enabled = selectable) { perform(MatchAction.CELL, cell.row, cell.col) }
+                            .then(if (known != null && !supportsMovementKeys) Modifier.combinedClickable(
+                                onLongClickLabel = "Узнать название зелья",
+                                onLongClick = { pressedFlask = known },
+                                onClick = {
+                                    if (selectable) {
+                                        pressedFlask = null
+                                        perform(MatchAction.CELL, cell.row, cell.col)
+                                    } else pressedFlask = known
+                                }
+                            ) else Modifier.clickable(enabled = selectable) {
+                                pressedFlask = null
+                                perform(MatchAction.CELL, cell.row, cell.col)
+                            })
                     ) {
                         if (door) Text("🚪", modifier = Modifier.align(Alignment.Center))
                         if (duelKey || duelExit) {
                             Text(if (duelKey) "🔑" else "🚩", modifier = Modifier.align(Alignment.BottomStart))
                         }
-                        if (chapterClasp || chapterExit) {
+                        if (mission != null) {
+                            val shade = when {
+                                lit -> Color(0x19FFB467)
+                                street && !explored -> Color(0x3210061D)
+                                !explored -> Color(0xAA10061D)
+                                engine.bossMoveTrigger >= 8 -> Color(0x665B1034)
+                                street -> Color(0x1810061D)
+                                else -> Color(0x5510061D)
+                            }
+                            Box(Modifier.matchParentSize().background(shade,shape))
+                            if (rescue) Text("◇", color = AppColors.accent, fontWeight = FontWeight.Bold,
+                                fontSize = 26.sp, modifier = Modifier.align(Alignment.Center))
+                            if (page || cauldron) Text(if (page) "✧" else "✦", color = Color(0xFFFFABBF),
+                                fontSize = 22.sp,modifier = Modifier.align(Alignment.BottomStart))
+                        }
+                        if (street && (chapterClasp || chapterExit)) {
+                            val occupied = engine.players.any { it.alive && it.position == cell } ||
+                                engine.bosses.any { it.position == cell } || potion != null
+                            StreetMarker(chapterExit, if (occupied) Modifier.align(Alignment.BottomStart).size(cellSize * .40f)
+                                else Modifier.align(Alignment.Center).size(cellSize * if (chapterExit) .74f else .63f))
+                        } else if (chapterClasp || chapterExit) {
                             Text(if (chapterClasp) "◆" else "⇧", color = if (chapterClasp) Color(0xFF7FE0CF) else Color(0xFFEFCA92),
                                 fontSize = 21.sp, modifier = Modifier.align(Alignment.BottomStart).padding(start = 3.dp))
                         }
@@ -1610,7 +1737,10 @@ internal fun BoardView(
                 }
             }
 
-            engine.potions.forEach { potion -> key(potion) { PotionView(potion, step, cellSize, size) } }
+            engine.potions.forEach { potion ->
+                if (potion.revealed || engine.chapterObjective?.explored?.containsKey(potion.position) != false)
+                    key(potion) { PotionView(potion, step, cellSize, size) }
+            }
 
             val livingPlayers = engine.players.filter { it.alive }
             val playersByCell = livingPlayers.groupBy { it.position }
@@ -1628,7 +1758,7 @@ internal fun BoardView(
                 }
             }
 
-            engine.bosses.forEach { boss -> key(boss.slot) { BossView(boss, step, cellSize) } }
+            engine.bosses.forEach { boss -> key(boss.slot) { BossView(boss, step, cellSize, street) } }
             engine.bosses.groupingBy { it.position }.eachCount().forEach { (cell, count) ->
                 if (count > 1) {
                     Box(Modifier.offset(x = step * cell.col, y = step * cell.row).size(cellSize),
@@ -1639,6 +1769,28 @@ internal fun BoardView(
                                 .padding(horizontal = 2.dp).semantics { contentDescription = "Боссов на клетке: $count" })
                     }
                 }
+            }
+            val hint = hoveredFlask ?: pressedFlask
+            if (hint != null && hint.revealed && hint in engine.potions && finale == null) {
+                val anchor = hint.position
+                val frameShape = RoundedCornerShape(10.dp)
+                Text(hint.card.name, color = Color(0xFFFFEDCF), fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val label = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        val edge = cellSize.roundToPx()
+                        val pitch = step.roundToPx()
+                        val x = anchor.col * pitch + (edge - label.width) / 2
+                        val top = anchor.row * pitch
+                        val y = if (top >= label.height + 6.dp.roundToPx()) top - label.height - 6.dp.roundToPx()
+                            else top + edge + 6.dp.roundToPx()
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            label.placeRelative(x.coerceIn(0, constraints.maxWidth - label.width),
+                                y.coerceIn(0, constraints.maxHeight - label.height))
+                        }
+                    }.widthIn(max = 260.dp).shadow(5.dp,frameShape)
+                        .background(Color(0xFF241822),frameShape).border(1.dp,AppColors.accent,frameShape)
+                        .padding(horizontal = 13.dp,vertical = 7.dp))
             }
             if (finale != null) {
                 FinaleFieldLight(finale.survivor?.position, inset, step, cellSize,
@@ -1698,12 +1850,12 @@ internal fun PlayerView(
 }
 
 @Composable
-fun BossView(boss: BossUnit, step: androidx.compose.ui.unit.Dp, cellSize: androidx.compose.ui.unit.Dp) {
+fun BossView(boss: BossUnit, step: androidx.compose.ui.unit.Dp, cellSize: androidx.compose.ui.unit.Dp, street: Boolean = false) {
     val animX by animateDpAsState(targetValue = step * boss.position.col, animationSpec = tween(400))
     val animY by animateDpAsState(targetValue = step * boss.position.row, animationSpec = tween(400))
     Box(modifier = Modifier.offset { IntOffset(animX.roundToPx(), animY.roundToPx()) }.size(cellSize), contentAlignment = Alignment.Center) {
 
-        if (LocalDesktopMatchArt.current) {
+        if (street || LocalDesktopMatchArt.current) {
             DungeonGuardian(boss.stunnedTurns > 0, Modifier.size(minOf(71.dp, cellSize * .96f)))
         } else {
             Box(
@@ -1742,11 +1894,9 @@ fun PotionView(potion: Potion, step: androidx.compose.ui.unit.Dp, cellSize: andr
             modifier = Modifier.size(minOf(36.dp, cellSize * 0.8f)),
             contentAlignment = Alignment.Center
         ) {
-            if (potion.revealed) {
-                Text(potion.card.name, color = Color.White, fontSize = 7.sp)
-            } else {
-                PotionIcon(potion.source, (potion.position.row * boardSize + potion.position.col) % 4, Modifier.fillMaxSize())
-            }
+            val frame = if (potion.revealed) Modifier.background(Color(0x40F3B758), CircleShape)
+                .border(1.5.dp, AppColors.accent, CircleShape).padding(2.dp) else Modifier
+            PotionIcon(potion.source, (potion.position.row * boardSize + potion.position.col) % 4, Modifier.fillMaxSize().then(frame))
         }
     }
 }

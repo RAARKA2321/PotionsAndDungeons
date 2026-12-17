@@ -26,16 +26,72 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun MatchTableLayout(
-    modifier: Modifier,
+private fun DesktopMatchTable(
     header: @Composable () -> Unit,
-    showDesktopLegend: Boolean = false,
+    legend: Boolean,
+    ratio: Float?,
+    panorama: (@Composable () -> Unit)?,
     board: @Composable () -> Unit,
     roster: @Composable (Boolean) -> Unit,
     controls: @Composable () -> Unit
 ) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        header()
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val maxControlsHeight = (maxHeight - 84.dp).coerceAtLeast(0.dp)
+            val sidebar = (maxWidth * .32f).coerceIn(184.dp, 252.dp).coerceAtMost(maxWidth * .48f)
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Header and legend have already been measured. Fit the artwork and square together.
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        val gap = if (ratio == null) 0.dp else 4.dp
+                        val side = minOf(maxWidth, (maxHeight - gap).coerceAtLeast(0.dp) /
+                            (1f + (ratio?.let { 1f / it } ?: 0f)))
+                        Column(Modifier.width(side), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            panorama?.invoke()
+                            Box(Modifier.size(side)) { board() }
+                        }
+                    }
+                    if (legend) DesktopMatchLegend()
+                }
+                Column(Modifier.width(sidebar).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Reserve room for the roster even when a card opens a long choice panel.
+                    Column(Modifier.fillMaxWidth().heightIn(max = maxControlsHeight)
+                        .verticalScroll(rememberScrollState())) { controls() }
+                    Surface(Modifier.weight(1f, fill = false).fillMaxWidth(),
+                        color = AppColors.panelBg, shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, AppColors.rim)) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Участники", color = AppColors.accent, fontWeight = FontWeight.SemiBold)
+                            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) { roster(true) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable
+internal fun MatchTableLayout(
+    modifier: Modifier,
+    header: @Composable () -> Unit,
+    showDesktopLegend: Boolean = false,
+    chapter: ChapterObjective? = null,
+    board: @Composable () -> Unit,
+    roster: @Composable (Boolean) -> Unit,
+    controls: @Composable () -> Unit
+) {
+    val ratio = panoramaRatio(chapter?.run?.stage)
+    val panorama: (@Composable () -> Unit)? = if (chapter != null && ratio != null) {
+        { ChapterPanorama(chapter) }
+    } else null
     BoxWithConstraints(modifier) {
-        if (!supportsMovementKeys && touchWideScene(maxWidth.value, maxHeight.value)) {
+        if (supportsMovementKeys) {
+            DesktopMatchTable(header, showDesktopLegend, ratio, panorama, board, roster, controls)
+            return@BoxWithConstraints
+        }
+        if (touchWideScene(maxWidth.value, maxHeight.value)) {
             // Keep the board planted while a long roster scrolls independently.
             // It gives a phone all available board height, even on a short display.
             val sidebar = (maxWidth * .34f).coerceIn(174.dp, 248.dp)
@@ -45,6 +101,7 @@ internal fun MatchTableLayout(
                     Box(Modifier.weight(1f).fillMaxHeight()) { board() }
                     Column(Modifier.width(sidebar).fillMaxHeight().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        panorama?.invoke()
                         controls()
                         Surface(color = AppColors.panelBg, shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, AppColors.rim)) {
@@ -63,7 +120,11 @@ internal fun MatchTableLayout(
         val sidebarWidth = 232.dp
         val gap = 16.dp
         val tableWidth = if (wide) maxWidth - sidebarWidth - gap else maxWidth
-        val tableSide = minOf(tableWidth, (maxHeight * if (wide) 0.82f else 0.57f).coerceAtLeast(220.dp))
+        val tableSide = minOf(tableWidth, (maxHeight * when {
+            wide && panorama != null -> .67f
+            wide -> .82f
+            else -> .57f
+        }).coerceAtLeast(220.dp))
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -72,6 +133,7 @@ internal fun MatchTableLayout(
             if (wide) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (panorama != null) Box(Modifier.width(tableSide).align(Alignment.CenterHorizontally)) { panorama() }
                         Box(Modifier.fillMaxWidth().height(tableSide)) { board() }
                         if (showDesktopLegend) DesktopMatchLegend()
                     }
@@ -90,6 +152,7 @@ internal fun MatchTableLayout(
                 }
             } else {
                 roster(false)
+                if (panorama != null) Box(Modifier.width(tableSide).align(Alignment.CenterHorizontally)) { panorama() }
                 Box(Modifier.fillMaxWidth().height(tableSide)) { board() }
                 if (showDesktopLegend) DesktopMatchLegend()
                 controls()

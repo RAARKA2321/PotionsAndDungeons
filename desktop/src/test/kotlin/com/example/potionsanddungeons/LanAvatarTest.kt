@@ -14,6 +14,46 @@ import org.junit.Test
 import java.net.InetAddress
 
 class LanAvatarTest {
+    @Test fun descentVotesRequireAgreementAndKeepBothSeats() = runBlocking {
+        withContext(Dispatchers.Main) {
+            val host = LanRoom { InetAddress.getByName("127.0.0.1") }
+            val guest = LanRoom { InetAddress.getByName("127.0.0.1") }
+            try {
+                host.host("А")
+                awaitState { host.connected }
+                guest.join(host.hostAddress,host.roomCode,"Б")
+                awaitState { guest.names.size == 2 }
+                host.startDescent()
+                awaitState { guest.engine?.chapterObjective != null }
+                host.perform(MatchAction.BRIDGE,Crossing.COIN.ordinal,1)
+                awaitState { guest.engine!!.chapterObjective!!.crossing == Crossing.COIN }
+                assertEquals(2,guest.engine!!.bosses.single().stunnedTurns)
+                host.perform(MatchAction.TALENT,5,2)
+                awaitState { guest.engine!!.chapterObjective!!.peekRound == 0 }
+                for (room in listOf(host,guest)) {
+                    val engine = room.engine!!
+                    engine.teleportPlayer(engine.players[0],CampaignChapterOne.clasp)
+                    engine.teleportPlayer(engine.players[0],CampaignChapterOne.exit)
+                }
+                host.perform(MatchAction.CAMP_VOTE,0,0)
+                awaitState { guest.engine!!.chapterObjective!!.votes[0] == 0 }
+                guest.perform(MatchAction.CAMP_VOTE,1,1)
+                awaitState { host.engine!!.chapterObjective!!.votes[1] == 1 }
+                host.advanceDescent()
+                assertTrue(host.engine!!.gameOver)
+                host.perform(MatchAction.CAMP_VOTE,0,1)
+                host.advanceDescent()
+                awaitState { guest.engine?.chapterObjective?.run?.stage == 1 }
+                assertEquals(Descent("1",crossing = Crossing.COIN),guest.engine!!.chapterObjective!!.run)
+                assertEquals(host.roomCode,guest.roomCode)
+                assertTrue(guest.engine!!.players.all { it.effects.has(CardId.SHIELD) })
+            } finally {
+                guest.close()
+                host.close()
+            }
+        }
+    }
+
     @Test
     fun thumbnailPixelsSurviveSerializationAndBitmapCreation() {
         val pixels = IntArray(LAN_AVATAR_SIZE * LAN_AVATAR_SIZE) { 0xff356000.toInt() + it }

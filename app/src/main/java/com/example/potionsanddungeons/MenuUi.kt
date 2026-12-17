@@ -119,7 +119,7 @@ internal fun HomeMenu(
     onLayouts: () -> Unit, onCards: () -> Unit, onAppearance: () -> Unit
 ) {
     var campaign by remember { mutableStateOf(false) }
-    val open: (() -> Unit)? = if (supportsMovementKeys) ({ campaign = true }) else null
+    val open: () -> Unit = { campaign = true }
     Crossfade(campaign, animationSpec = tween(520), label = "Campaign at the door") { showCampaign ->
         if (showCampaign) CampaignMatchScreen(onExit = { campaign = false })
         else HomeMenuAtDoor(version, onVersion, onResume, onNewGame, onNetwork, onTutorial, onRules,

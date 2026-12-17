@@ -134,6 +134,12 @@ internal fun LanLobby(
                 if (deckProblem != null) Text(deckProblem, color = AppColors.accent, fontSize = AppFonts.hint)
                 PotionButton(onClick = room::start, enabled = room.names.size >= 2 && !room.paused && deckProblem == null,
                     modifier = Modifier.fillMaxWidth()) { Text("Начать игру") }
+                if (room.names.size == 2 && room.botCount == 0) {
+                    PotionOutlinedButton(onClick = room::startDescent, enabled = !room.paused && room.supportsDescent,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(if (room.supportsDescent) "Кампания вдвоём · ведущий начинает за Вивьен" else "Для кампании гостю нужно обновить игру")
+                    }
+                }
             } else if (room.connected) {
                 Text("Ждём, когда ведущий начнёт игру.")
             } else {

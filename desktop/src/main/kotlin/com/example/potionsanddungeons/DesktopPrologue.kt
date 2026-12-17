@@ -21,3 +21,12 @@ private val desktopStoryAssets = PrologueAssets(
 @Composable
 internal fun DesktopPrologue(onExit: (seen: Boolean) -> Unit) =
     GamePrologue(desktopStoryAssets, onExit)
+
+private val portraitCards = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+@Composable
+internal fun storyPortraitBitmap(path: String) = portraitCards.computeIfAbsent(path) {
+    checkNotNull(PrologueAssets::class.java.getResourceAsStream("/$it")).use { stream ->
+        desktopStoryAssets.decode(stream.readBytes())
+    }
+}

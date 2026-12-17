@@ -17,7 +17,8 @@ enum class BotStyle {
 }
 
 internal enum class MatchAction {
-    ROLL, ACCEPT, REROLL, CELL, CARD, PLAYER, EFFECT, POTION, D4, BOSS, BOT, ROLL_INLINE, TRADE
+    ROLL, ACCEPT, REROLL, CELL, CARD, PLAYER, EFFECT, POTION, D4, BOSS, BOT, ROLL_INLINE, TRADE,
+    TALENT, CAMP_VOTE, BRIDGE
 }
 
 internal class MatchRecording(
@@ -28,11 +29,12 @@ internal class MatchRecording(
     private val version: Int = RECORDING_VERSION,
     private val legacyStyle: BotStyle? = null,
     val customRules: CustomRules = CustomRules(),
-    val dailyDate: String? = null
+    val dailyDate: String? = null,
+    val descent: Descent? = null
 ) {
     private val actions = JSONArray()
     private val matchRandom = Random(seed)
-    val engine = GameEngine(dlc, matchRandom, animateD4 = true, offerReroll = true, legacyAttackTurns = version == 1, legacyBossCrossing = version < 4, customRules = customRules,
+    val engine = descent?.match(seed) ?: GameEngine(dlc, matchRandom, animateD4 = true, offerReroll = true, legacyAttackTurns = version == 1, legacyBossCrossing = version < 4, customRules = customRules,
         movementRandom = if (dailyDate != null) Random(seed xor 0x345217AC) else matchRandom, legacyPotionRules = version < 8,
         legacyTurnOrderAnimation = version < 14, legacyBossUpgrades = version < 14,
         legacyCombinedBossUpgrades = version == 14).apply {
@@ -60,6 +62,7 @@ internal class MatchRecording(
             .put("bossDuel", customRules.bossDuel)
             .put("board", customRules.board.toJson())
             .put("dailyDate", dailyDate)
+            .put("descent", descent?.encode())
             .put("style", legacyStyle?.name)
             .put("seed", seed)
             .put("actions", actions)
@@ -88,7 +91,10 @@ internal class MatchRecording(
                     daily = date != null,
                     board = readBoardOptions(json.optJSONObject("board"))
                 ),
-                date
+                date,
+                if (json.has("descent")) Descent.parse(json.getString("descent")).also {
+                    require(!it.complete && names.length() == 2 && bots.length() == 0)
+                } else null
             )
             val actions = json.getJSONArray("actions")
             repeat(actions.length()) { index ->
@@ -105,6 +111,12 @@ internal class MatchRecording(
 
 internal fun GameEngine.applyAction(action: MatchAction, first: Int, second: Int): Int {
     when (action) {
+        MatchAction.BRIDGE -> if (canCrossBridge(first, second)) crossBridge(Crossing.entries[first])
+        MatchAction.TALENT -> useTalent(Cell(first,second))
+        MatchAction.CAMP_VOTE -> chapterObjective?.let {
+            if (it.outcome == ChapterResult.ESCAPED && first in 0..1 && second in it.camp.options.indices)
+                it.votes[first] = second
+        }
         MatchAction.ROLL -> return rollDiceForCurrentPlayer(waitForAcceptance = true)
         MatchAction.ROLL_INLINE -> return rollDiceForCurrentPlayer()
         MatchAction.ACCEPT -> return decideRoll(false)

@@ -28,33 +28,59 @@ def ellipse(box, color):
     draw.ellipse(bounds(box), fill=color)
 
 
-# Lantern-lit stone arch framing one glass vial. The larger silhouettes are
-# deliberate: cork, vial and arch should still read at taskbar scale.
-rect((6, 6, 250, 250), 50, "#271b19")
-rect((11, 11, 245, 245), 46, "#77553a")
-rect((15, 15, 241, 241), 43, "#1b1920")
-rect((23, 23, 233, 233), 37, "#15161e")
-draw.arc(bounds((50, 29, 206, 185)), 180, 360, "#b17945", 15 * scale)
-draw.arc(bounds((56, 34, 200, 177)), 180, 360, "#f5c47a", 6 * scale)
-line([(57, 106), (57, 203), (42, 203)], "#b17945", 15)
-line([(199, 106), (199, 203), (214, 203)], "#b17945", 15)
-line([(57, 105), (57, 200), (42, 200)], "#f5c47a", 5)
-line([(199, 105), (199, 200), (214, 200)], "#d99c5f", 5)
-rect((35, 207, 221, 219), 4, "#77553a")
+# The watching eye. Large shapes survive the smallest taskbar size.
+def polygon(points, color):
+    draw.polygon([bounds(p) for p in points], fill=color)
 
-# Glass lip and diagonally moody teal liquid, edged with bright highlights.
-rect((112, 68, 144, 88), 5, "#d9a76c")
-rect((110, 84, 146, 128), 6, "#a9e5d6")
-ellipse((81, 113, 175, 203), "#b4f0d9")
-ellipse((88, 119, 168, 196), "#20474d")
-rect((117, 93, 139, 133), 4, "#20474d")
-ellipse((92, 142, 164, 193), "#45bbad")
-ellipse((94, 148, 161, 193), "#309a94")
-ellipse((106, 153, 116, 163), "#adedd8")
-ellipse((126, 166, 134, 174), "#9ee3cf")
-ellipse((144, 152, 149, 157), "#c5f4e1")
-draw.arc(bounds((93, 124, 161, 193)), 174, 245, "#e0f9e8", 4 * scale)
-rect((108, 85, 148, 95), 4, "#d4f8e8")
+
+def diamond(x, y, w, h, color):
+    polygon([(x-w,y), (x,y-h), (x+w,y), (x,y+h)], color)
+
+
+# Gold and obsidian arched bottle, with an exposed cork.
+rect((99, 7, 157, 54), 10, "#351821")
+rect((105, 12, 151, 48), 6, "#b86b45")
+rect((108, 12, 148, 21), 4, "#ffcf83")
+for x in [115, 130, 141]:
+    line([(x,24),(x-1,36)], "#804032", 3)
+for rim, color in [(0,"#2c1223"),(6,"#ffcf87"),(12,"#814051"),(16,"#261326")]:
+    rect((85+rim, 35, 171-rim, 122), 5, color)
+    ellipse((22+rim, 62+rim, 234-rim, 252-rim), color)
+rect((102,50,154,96), 3, "#261326")
+ellipse((46,89,210,230), "#702046")
+ellipse((48,106,208,230), "#b62452")
+ellipse((56,136,200,225), "#e64768")
+draw.arc(bounds((41,82,215,234)), 111, 165, "#ffbb94", 5*scale)
+draw.arc(bounds((41,82,215,234)), 16, 74, "#ff7091", 5*scale)
+# Almond-shaped eye formed by paired quadratic curves.
+def eye(radius, height, color):
+    pts = []
+    for sign in [-1, 1]:
+        for i in range(-40,41):
+            x = i/40
+            pts.append((round(128+sign*x*radius),round(153+sign*height*(1-x*x))))
+    polygon(pts,color)
+
+
+eye(94,53,"#341028")
+eye(86,44,"#ffe1a9")
+ellipse((87,112,169,194),"#42152b")
+ellipse((93,118,163,188),"#ef4e60")
+ellipse((101,127,155,181),"#ff9066")
+diamond(128,153,18,44,"#230e24")
+ellipse((137,126,151,140),"#fffbea")
+diamond(128,211,10,15,"#ffdc9b")
+for x in [45,211]:
+    diamond(x,64,18,31,"#39192b")
+    diamond(x,64,12,23,"#ffcf87")
+    diamond(x,64,4,11,"#fff4cf")
+rect((75,31,181,63),10,"#341122")
+rect((81,36,175,57),6,"#bb6843")
+rect((82,36,174,45),4,"#ffe5a5")
+diamond(128,52,16,21,"#592034")
+diamond(128,52,10,14,"#ff7191")
+draw.arc(bounds((39,81,217,235)), 201, 243, "#ffefd1", 6*scale)
+im.resize((256,256),Image.Resampling.LANCZOS).save(here.parent / "src/main/resources/potion-eye.png")
 
 frames = []
 for size in sizes:

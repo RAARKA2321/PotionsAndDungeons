@@ -313,7 +313,8 @@ class Player(val name: String, initialPosition: Cell, val isBot: Boolean = false
 class BossUnit(val slot: Int, initialPosition: Cell) : BoardActor {
     override var position: Cell by mutableStateOf(initialPosition)
     override val effects: MutableList<ActiveEffect> = mutableStateListOf()
-    override val displayName: String get() = if (slot == 1) "Босс" else "Босс $slot"
+    internal var storyName: String? = null
+    override val displayName: String get() = storyName ?: if (slot == 1) "Босс" else "Босс $slot"
     override var stunnedTurns: Int by mutableStateOf(0)
 }
 

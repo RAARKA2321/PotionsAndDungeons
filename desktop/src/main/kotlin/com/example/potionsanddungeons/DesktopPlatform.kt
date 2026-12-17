@@ -6,6 +6,10 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.Dispatchers
@@ -46,30 +50,60 @@ fun main() = application {
     val backActions = remember { mutableListOf<() -> Unit>() }
     val movement = remember { mutableStateOf<((Direction) -> Boolean)?>(null) }
     val exit = remember { { exitApplication() } }
+    val preferences = remember { FilePreferences("window") }
+    var options by remember { mutableStateOf(WindowOptions.read(preferences.values())) }
+    val state = rememberWindowState(width = 900.dp, height = 820.dp,
+        placement = if (options.fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating)
+    val icon = remember {
+        WindowOptions::class.java.getResourceAsStream("/potion-eye.png")?.use {
+            BitmapPainter(ImageIO.read(it).toComposeImageBitmap())
+        }
+    }
+    fun change(next: WindowOptions) {
+        if (next.fullscreen != options.fullscreen)
+            state.placement = if (next.fullscreen) WindowPlacement.Fullscreen else WindowPlacement.Floating
+        options = next
+        preferences.put(next.save())
+    }
     DisposableEffect(session) { onDispose(session::closeLanRoom) }
     Window(
         onCloseRequest = ::exitApplication,
         title = "Potions and Dungeons",
-        state = rememberWindowState(width = 900.dp, height = 820.dp),
+        state = state,
+        icon = icon,
+        alwaysOnTop = options.pinned,
         onPreviewKeyEvent = { event ->
             if (event.type != KeyEventType.KeyUp) return@Window false
+            if (event.key == Key.F11 || (event.isAltPressed && event.key == Key.Enter)) {
+                change(options.copy(fullscreen = !options.fullscreen))
+                return@Window true
+            }
             if (event.key == Key.Escape) {
                 val action = backActions.lastOrNull() ?: return@Window false
                 action()
                 return@Window true
             }
             if (event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) return@Window false
+            if (!options.movementKeys) return@Window false
             val direction = when (event.key) {
-                Key.W -> Direction.UP
-                Key.A -> Direction.LEFT
-                Key.S -> Direction.DOWN
-                Key.D -> Direction.RIGHT
+                Key.W, Key.DirectionUp -> Direction.UP
+                Key.A, Key.DirectionLeft -> Direction.LEFT
+                Key.S, Key.DirectionDown -> Direction.DOWN
+                Key.D, Key.DirectionRight -> Direction.RIGHT
                 else -> return@Window false
             }
             movement.value?.invoke(direction) == true
         }
     ) {
+        LaunchedEffect(window) {
+            withFrameNanos { }
+            window.toFront()
+            window.requestFocus()
+        }
+        val density = LocalDensity.current
         CompositionLocalProvider(LocalBackActions provides backActions, LocalMovementAction provides movement,
+            LocalDensity provides Density(density.density, options.textSize / 100f),
+            LocalWindowControls provides WindowControls(options, ::change, exit),
             LocalUpdateExit provides exit) {
             val prologue: (@Composable () -> Unit)? = if (showPrologue) ({
                 val showing = showPrologue

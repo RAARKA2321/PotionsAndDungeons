@@ -48,6 +48,7 @@ internal fun writeLanFrame(output: DataOutputStream, message: String) {
 }
 
 private class Connection(val transport: RoomTransport) {
+    var supportsDescent = false
     val outgoing = Channel<String>(64)
     fun send(message: JSONObject) {
         if (outgoing.trySend(message.toString()).isFailure) close()
@@ -304,7 +305,7 @@ internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLoca
                 attach(connection)
                 opened = null
                 connection.send(JSONObject().put("type", "join").put("protocol", PROTOCOL)
-                    .put("code", joinCode).put("token", token).put("name", joinName)
+                    .put("code", joinCode).put("token", token).put("name", joinName).put("storyVersion", 4)
                     .put("avatar", localAvatar?.encoded))
             } catch (_: IOException) {
                 busy = false
@@ -367,8 +368,9 @@ internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLoca
                 if (index >= 0) return
                 val guestToken = message.optString("token")
                 val old = seats.indexOfFirst { it.token == guestToken }
+                connection.supportsDescent = message.optInt("storyVersion") == 4
                 val valid = message.optInt("protocol") == PROTOCOL && message.optString("code") == roomCode &&
-                    guestToken.length == 36 && old != 0
+                    guestToken.length == 36 && old != 0 && (match?.descent == null || connection.supportsDescent)
                 if (!valid || old < 0 && (match != null || seats.size + botCount >= MAX_PLAYERS)) {
                     connection.send(JSONObject().put("type", "rejected").put("reason", "Проверь код, версию игры и наличие свободного места."))
                     return
@@ -403,6 +405,7 @@ internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLoca
         when (message.optString("type")) {
             "welcome" -> {
                 seat = message.getInt("seat")
+                roomCode = joinCode
                 connected = true
                 busy = false
                 waitingForReply = false
@@ -530,12 +533,29 @@ internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLoca
         startMatch()
     }
 
-    private fun startMatch() {
+    val supportsDescent: Boolean get() = seats.getOrNull(1)?.connection?.supportsDescent == true
+    fun startDescent() {
+        if (hosting && connected && !paused && match == null && seats.size == 2 && botCount == 0 && supportsDescent)
+            startMatch(Descent())
+    }
+
+    fun advanceDescent() {
+        if (!canRematch) return
+        val mission = engine?.chapterObjective ?: return
+        val next = if (mission.outcome == ChapterResult.LOST) mission.run
+            else mission.camp.choose(mission.agreed ?: return)
+        if (next.complete) return
+        revision++
+        startMatch(next)
+    }
+
+    private fun startMatch(descent: Descent? = null) {
         driving?.cancel()
         driving = null
         lastRoll = null
         val botSlots = (seats.size until names.size).toSet()
-        val recording = MatchRecording(names, botSlots, dlcEnabled, customRules = CustomRules(board = boardOptions))
+        val recording = if (descent == null) MatchRecording(names, botSlots, dlcEnabled, customRules = CustomRules(board = boardOptions))
+            else MatchRecording(names, emptySet(), false, descent = descent)
         match = recording
         engine = recording.engine
         seats.mapNotNull { it.connection }.forEach(::sendSnapshot)
@@ -554,12 +574,19 @@ internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLoca
 
     private fun allowed(index: Int, action: MatchAction, first: Int, second: Int): Boolean {
         val game = engine ?: return false
-        if (!connected || paused || game.gameOver) return false
+        if (!connected || paused) return false
+        if (action == MatchAction.CAMP_VOTE) {
+            val chapter = game.chapterObjective ?: return false
+            return chapter.outcome == ChapterResult.ESCAPED && index == first && second in chapter.camp.options.indices
+        }
+        if (game.gameOver) return false
+        if (action == MatchAction.BRIDGE) return index == 0 && game.canCrossBridge(first, second)
         if (action == MatchAction.D4) return index == 0 && game.d4Rolls.isNotEmpty()
         if (action == MatchAction.BOSS) return index == 0 && game.awaitingBossMove && !game.hasPendingAction
         val current = game.players.getOrNull(index) ?: return false
         if (!game.isCurrentPlayer(current) || game.awaitingBossMove) return false
         return when (action) {
+            MatchAction.TALENT -> game.canUseTalent(index,Cell(first,second))
             MatchAction.ROLL_INLINE -> game.pendingSteps == 0 && !game.hasPendingAction && !game.awaitingRollDecision
             MatchAction.REROLL -> game.canReroll
             MatchAction.ACCEPT -> game.awaitingRollDecision
@@ -574,7 +601,9 @@ internal class LanRoom(private val localAddress: () -> InetAddress? = ::findLoca
 
     fun perform(action: MatchAction, first: Int, second: Int): Int {
         if (hosting) return if (allowed(0, action, first, second)) applyAndBroadcast(action, first, second) else 0
-        if (!canAct || action == MatchAction.D4 || action == MatchAction.BOSS) return 0
+        if (action == MatchAction.CAMP_VOTE) {
+            if (waitingForReply || !allowed(seat,action,first,second)) return 0
+        } else if (!canAct || action == MatchAction.D4 || action == MatchAction.BOSS) return 0
         val connection = hostConnection ?: return 0
         waitingForReply = true
         connection.send(JSONObject().put("type", "act").put("revision", revision)

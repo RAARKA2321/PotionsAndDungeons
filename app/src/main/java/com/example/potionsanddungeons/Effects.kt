@@ -124,6 +124,8 @@ private fun registerAllEffects() {
                 if (holder.position != target.position) {
                     holder.position = target.position
                     target.position = tmp
+                    engine.resolveChapterLanding(holder)
+                    engine.resolveChapterLanding(target)
                 }
                 engine.addLog("${holder.name} поменялся местами с ${target.name}")
             }
@@ -199,6 +201,7 @@ private fun registerAllEffects() {
             ) { target ->
                 if (target.position != holder.position) {
                     target.position = holder.position
+                    engine.resolveChapterLanding(target)
                 }
                 engine.addLog("${holder.name} притянул ${target.name} к себе")
             }

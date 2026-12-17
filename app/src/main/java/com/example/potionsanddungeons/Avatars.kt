@@ -191,7 +191,8 @@ private fun AvatarCropDialog(
 @Composable
 internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsChanged: (DiceColors) -> Unit, onChanged: (String, String?) -> Unit) {
     BackHandler(onBack = onDismiss)
-    var section by rememberSaveable { mutableIntStateOf(0) }
+    val windowControls = LocalWindowControls.current
+    var section by rememberSaveable { mutableIntStateOf(if (windowControls == null) 0 else 5) }
     var selected by rememberSaveable { mutableStateOf("player0") }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingCrop by rememberSaveable { mutableStateOf<String?>(null) }
@@ -215,6 +216,7 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
     }) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (windowControls != null) FilterChip(selected = section == 5, onClick = { section = 5 }, label = { Text("Игра") })
             FilterChip(selected = section == 0, onClick = { section = 0 }, label = { Text("Аватарки") })
             FilterChip(selected = section == 1, onClick = { section = 1 }, label = { Text("Кубики") })
             if (personalFont != null) FilterChip(selected = section == 3, onClick = { section = 3 }, label = { Text("Шрифт") })
@@ -254,6 +256,8 @@ internal fun AvatarSettings(onDismiss: () -> Unit, colors: DiceColors, onColorsC
                         }
                     }
                     error?.let { Text(it, color = AppColors.accent) }
+                } else if (section == 5 && windowControls != null) {
+                    WindowSettings(windowControls)
                 } else if (section == 3 && personalFont != null) {
                     PersonalFontSettings(personalFont)
                 } else if (section == 4 && replayPrologue != null) {

@@ -1,6 +1,7 @@
 package com.example.potionsanddungeons
 
 import android.net.Uri
+import androidx.compose.ui.graphics.asImageBitmap
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +56,20 @@ internal fun AndroidPrologue(onExit: (seen: Boolean) -> Unit) {
                     update = {},
                 )
             }
+        }
+    }
+}
+
+private val portraitCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(4)
+
+@Composable
+internal fun storyPortraitBitmap(path: String): androidx.compose.ui.graphics.ImageBitmap {
+    val assets = LocalContext.current.assets
+    return remember(assets, path) {
+        portraitCache.get(path) ?: assets.open(path).use {
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+            checkNotNull(android.graphics.BitmapFactory.decodeStream(it, null, options)).asImageBitmap()
+                .also { image -> portraitCache.put(path, image) }
         }
     }
 }

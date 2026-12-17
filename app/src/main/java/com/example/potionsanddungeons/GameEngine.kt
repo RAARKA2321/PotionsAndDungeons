@@ -546,8 +546,11 @@ class GameEngine(
 
         inlineRerollAvailable = false
         current.position = target
+        chapterObjective?.noise?.let { it[current] = (it[current] ?: 0) + 1 }
         lastDirection = direction
         pendingSteps--
+        resolveChapterLanding(current)
+        if (gameOver) return
         val slipped = checkBananaPeel(current)
         if (checkGameEnd()) return
         if (!current.alive || slipped) {
@@ -573,6 +576,8 @@ class GameEngine(
         }
         turnStart = current.position
         current.position = target
+        resolveChapterLanding(current)
+        if (gameOver) return
         val slipped = checkBananaPeel(current)
         if (slipped || !current.alive) finishTurnWhenReady() else resolveFinalLanding(current)
     }
@@ -586,7 +591,10 @@ class GameEngine(
 
     internal fun previewStep(cell: Cell): StepPreview? {
         if (hasPendingAction || !isSelectableBoardCell(cell)) return null
-        val position = turnOrder.getOrNull(currentTurnIndex)?.position ?: return null
+        val player = turnOrder.getOrNull(currentTurnIndex) ?: return null
+        if (chapterObjective?.canExit(player, cell) == true)
+            return StepPreview(endsMovement = true, picksPotion = false, risksAttack = false, slips = false)
+        val position = player.position
         val direction = Direction.entries.firstOrNull { Cell(position.row + it.dr, position.col + it.dc) == cell }
         val slips = cell in bananaPeels
         val lastStep = pendingSteps <= 1
@@ -616,25 +624,50 @@ class GameEngine(
         }
         checkWerewolfKill(player)
         if (checkGameEnd()) return
-        when (chapterObjective?.land(player)) {
+        // A defeated carrier can drop the clasp here after the step was resolved.
+        if (chapterObjective?.ground == player.position) resolveChapterLanding(player)
+        deferredDaun = player.takeIf { it.effects.has(CardId.DAUN) }
+        considerTrade = customRules.cardTrading && !customRules.bossDuel && !player.isBot
+        checkPotionAt(player)
+        finishTurnWhenReady()
+    }
+
+    // Resolve story objectives at each crossed cell, independently of potion pickups.
+    internal fun resolveChapterLanding(player: Player) {
+        val mission = chapterObjective ?: return
+        if (gameOver || !player.alive) return
+        mission.illuminate(player.position)
+        val hadPage = mission.foundPage
+        val before = mission.remaining.size
+        val hadBrew = mission.brewed
+        val helped = mission.rescueDone
+        when (mission.land(player)) {
             ChapterLanding.FIRST_FIND -> {
+                if (mission.crossing == Crossing.CART && bosses.size == 1) {
+                    val post = listOf(Cell(5,6), Cell(5,0), Cell(6,5), Cell(6,1)).first { cell ->
+                        players.none { it.position == cell } && bosses.none { it.position == cell }
+                    }
+                    bosses = bosses + BossUnit(2, post).apply { storyName = "Разбойник" }
+                    addLog("На грохот телеги у арки прибежал второй разбойник.")
+                }
                 bosses.forEach { it.stunnedTurns = maxOf(it.stunnedTurns, 1) }
-                addLog("${player.name} подбирает застёжку. Страж узнаёт её и пропускает один ход.")
+                addLog("${player.name} подбирает застёжку. Синий дым задерживает погоню.")
             }
             ChapterLanding.RECOVERED -> addLog("${player.name} подбирает выпавшую застёжку")
             ChapterLanding.ESCAPED -> {
                 recapFor(player).lastTurnCell = player.position
-                statusText = "${player.name} выносит застёжку. Глава пройдена."
+                statusText = if (mission.run.stage == 0) "${player.name} выносит застёжку. Глава пройдена."
+                    else "${player.name} открывает выход. Глава пройдена."
                 gameOver = true
                 clearPendingActions()
                 return
             }
             else -> Unit
         }
-        deferredDaun = player.takeIf { it.effects.has(CardId.DAUN) }
-        considerTrade = customRules.cardTrading && !customRules.bossDuel && !player.isBot
-        checkPotionAt(player)
-        finishTurnWhenReady()
+        if (!hadPage && mission.foundPage) addLog("Страница дневника: " + mission.scene.note)
+        if (before != mission.remaining.size) addLog(mission.goal)
+        if (!hadBrew && mission.brewed) addLog("Реактив готов. Чернила проступают на договоре.")
+        if (!helped && mission.rescueDone) addLog("След пропавших · " + mission.rescueHint + " ✓")
     }
 
     private fun checkWerewolfKill(player: Player) {
@@ -655,6 +688,8 @@ class GameEngine(
         if (isBoardCell(next) && next !in doors) {
             player.position = next
             addLog("${player.name}: эффект «Даун» — дополнительный шаг к стене №${wall.number}")
+            resolveChapterLanding(player)
+            if (gameOver) return@withD4
             val slipped = checkBananaPeel(player)
             if (!slipped && player.alive && !checkGameEnd()) checkPotionAt(player)
         } else {
@@ -1039,6 +1074,8 @@ class GameEngine(
         player.position = cell
         addLog("${player.name} телепортировался на (${cell.row},${cell.col})")
         if (!moved) return
+        resolveChapterLanding(player)
+        if (gameOver) return
         val slipped = checkBananaPeel(player)
         if (slipped && player == puppetTarget) pendingPuppetSteps = 0
         if (!slipped && player.alive && !checkGameEnd()) checkPotionAt(player)
@@ -1063,6 +1100,7 @@ class GameEngine(
         if (isBoardCell(newCell) && newCell !in doors && newCell != holder.position) {
             holder.position = newCell
             addLog("${holder.name} притянут к боссу гипнозом")
+            resolveChapterLanding(holder)
         }
     }
 
@@ -1075,6 +1113,11 @@ class GameEngine(
                 val next = Cell(pos.row + wall.vector.row, pos.col + wall.vector.col)
                 if (!isBoardCell(next) || next in doors) break
                 pos = next
+                if (chapterObjective != null) {
+                    p.position = next
+                    resolveChapterLanding(p)
+                    if (gameOver) return@withD4
+                }
             }
             p.position = pos
         }
@@ -1098,6 +1141,8 @@ class GameEngine(
             }
             if (isBoardCell(newCell) && newCell !in doors && newCell != p.position) {
                 p.position = newCell
+                resolveChapterLanding(p)
+                if (gameOver) return
             }
         }
         addLog("Рёв альфы: все игроки притянуты к боссу на 1 клетку (без диагонали)")
@@ -1201,6 +1246,8 @@ class GameEngine(
         }
         target.position = cell
         pendingPuppetSteps--
+        resolveChapterLanding(target)
+        if (gameOver) return
         addLog("Кукловод: ${target.name} сходил на (${cell.row},${cell.col}), осталось ходов: $pendingPuppetSteps")
         val slipped = checkBananaPeel(target)
         if (checkGameEnd()) return
@@ -1233,6 +1280,11 @@ class GameEngine(
             if (hitPlayer != null) { hit = hitPlayer; break }
             if (hitBoss != null) { hit = hitBoss; break }
             pos = next
+            if (chapterObjective != null) {
+                player.position = next
+                resolveChapterLanding(player)
+                if (gameOver) return
+            }
         }
         when (hit) {
             is Player -> {
@@ -1241,6 +1293,7 @@ class GameEngine(
                     val pushedCell = Cell(hit.position.row + direction.dr, hit.position.col + direction.dc)
                     if (isBoardCell(pushedCell) && pushedCell !in doors) {
                         hit.position = pushedCell
+                        resolveChapterLanding(hit)
                         checkBananaPeel(hit)
                     }
                     hit.stunnedTurns = maxOf(hit.stunnedTurns, 1)
@@ -1278,11 +1331,17 @@ class GameEngine(
     }
 
     fun bossTargetCandidates(boss: BossUnit): List<Player> {
-        val visible = players.filter { it.alive && !it.effects.has(CardId.INVISIBILITY) }
+        val visible = players.filter { it.alive && !it.effects.has(CardId.INVISIBILITY) && !hiddenFromGuardian(it) }
         val stenched = visible.filter { it.effects.has(CardId.STENCH) }
         val pool = stenched.ifEmpty { visible }
         val distances = layoutDistances(boss.position, bossDiagonalMovement)
         fun distance(player: Player) = distances?.getValue(player.position) ?: manhattan(player.position, boss.position)
+        val mission = chapterObjective
+        if (mission?.run?.stage == 1 && stenched.isEmpty()) {
+            val loudest = pool.maxOfOrNull { mission.noise[it] ?: 0 } ?: 0
+            if (loudest > 0) return pool.filter { mission.noise[it] == loudest }
+        }
+        if (mission?.run?.stage == 4 && boss.slot == 2) return pool.filter { distance(it) == pool.maxOfOrNull(::distance) }
         val minimum = pool.minOfOrNull(::distance)
         return pool.filter { distance(it) == minimum }
     }
@@ -1344,6 +1403,7 @@ class GameEngine(
     private fun checkBossAttack(boss: BossUnit, from: Cell = boss.position) {
         val distances = layoutDistances(boss.position)
         for (player in players) {
+            if (hiddenFromGuardian(player)) continue
             if (!player.alive || (distances?.getValue(player.position) ?: manhattan(boss.position, player.position)) > bossAttackRadiusBonus) continue
             absorbHitOrElse(player, "${player.name}: щит поглотил атаку босса и разрушился") {
                 eliminate(player, EliminationCause.Boss(boss.displayName, from, boss.position, bossAttackRadiusBonus))
@@ -1534,6 +1594,7 @@ class GameEngine(
         if (bossStepQueue == null) {
             val steps = (if (bossChaosRoll) rollD4() else 1) + bossSpeedBonus
             afterRolls { prepareBossSteps(steps) }
+            if (gameOver) return false
             if (d4Rolls.isNotEmpty()) return false
         }
         val queue = checkNotNull(bossStepQueue)
@@ -1564,6 +1625,7 @@ class GameEngine(
             return !gameOver && d4Rolls.isEmpty()
         }
         bossStepQueue = null
+        chapterObjective?.noise?.clear()
         val endEyeLesson = eyeLessonFinalePending
         awaitingBossMove = false
         if (endEyeLesson) {
@@ -1608,7 +1670,35 @@ class GameEngine(
     }
 
     private fun prepareBossSteps(steps: Int) {
+            val enemy = bosses.first()
+            if (enemy.stunnedTurns == 0) when (chapterObjective?.run?.stage) {
+                2 -> if (bossMoveTrigger % 3 == 0) {
+                    bossTargetCandidates(enemy).firstOrNull()?.let { hero ->
+                        val distances = layoutDistances(enemy.position) ?: return@let
+                        val next = hero.position.neighbors4(boardSize).filter { it in distances }
+                            .minByOrNull { distances.getValue(it) }
+                        if (next != null && distances.getValue(next) < distances.getValue(hero.position)) {
+                            hero.position = next
+                            addLog("Кукловод тянет героя: " + hero.name)
+                            resolveChapterLanding(hero)
+                        }
+                    }
+                }
+                3 -> if (potions.size >= 2) {
+                    val a = potions.random(random)
+                    val b = potions.filter { it.card != a.card }.randomOrNull(random)
+                    if (b != null) {
+                        val old = a.card
+                        a.card = b.card
+                        b.card = old
+                        a.revealed = false
+                        b.revealed = false
+                        addLog("Алхимик поменял содержимое двух колб.")
+                    }
+                }
+            }
             bossStepQueue = ArrayDeque<BossUnit>().also { queue ->
+                if (gameOver) return@also
                 bosses.forEach { boss ->
                     if (boss.stunnedTurns > 0) {
                         boss.stunnedTurns--

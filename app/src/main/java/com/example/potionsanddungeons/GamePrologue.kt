@@ -156,7 +156,7 @@ internal fun PrologueScreen(
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(10.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
                 if (!failed) picture()
-                if (!ready) Text(
+                if (failed || !ready) Text(
                     if (failed) "Не удалось открыть пролог." else "Открываем пролог…",
                     color = AppColors.textMuted,
                 )
@@ -166,7 +166,7 @@ internal fun PrologueScreen(
                 verticalAlignment = Alignment.CenterVertically) {
                 PotionTextButton(onClick = { onExit(!failed) }) { Text(if (failed) "В меню" else "Пропустить") }
                 PotionOutlinedButton(onClick = onBack, enabled = scene > 0) { Text("Назад") }
-                PotionOutlinedButton(onClick = onNext, enabled = ready && (!last || finished)) {
+                PotionOutlinedButton(onClick = onNext, enabled = !failed && ready && (!last || finished)) {
                     Text(if (last) "В меню" else "Дальше")
                 }
             }
